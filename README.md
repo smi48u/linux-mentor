@@ -37,7 +37,7 @@ Ponowna instalacja (`./install.sh`) aktualizuje program i agenta, zachowując `m
 ## Komendy
 
 ```sh
-mentor                              # zacznij lekcję (pierwsze uruchomienie) albo wróć do ostatniej rozmowy
+mentor                              # zacznij nową lekcję
 mentor dalej                        # wróć do przerwanej rozmowy
 mentor stan                         # pokaż tabelę postępów i następną lekcję
 mentor "jak sprawdzić rozmiar katalogu"   # tryb doradcy

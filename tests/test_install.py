@@ -1,5 +1,6 @@
 import io
 import json
+import subprocess
 import tempfile
 import unittest
 from contextlib import redirect_stderr, redirect_stdout
@@ -187,6 +188,13 @@ class InstallTest(unittest.TestCase):
         self.assertTrue(text.startswith("#!/usr/bin/env bash"))
         self.assertIn('tools/install.py', text)
         self.assertIn('"$@"', text)
+
+    def test_install_sh_reports_missing_python3(self):
+        result = subprocess.run(["/bin/bash", str(REPO / "install.sh")],
+                                env={"PATH": "/nonexistent"}, capture_output=True, text=True,
+                                timeout=30)
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("python3", result.stderr)
 
 
 if __name__ == "__main__":

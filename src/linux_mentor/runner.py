@@ -1,7 +1,8 @@
 """Pętla rozmowy z nauczycielem i uruchamianie komend ucznia."""
 import json
 import os
-import signal
+import re
+import secrets
 import subprocess
 from datetime import date
 from pathlib import Path
@@ -23,6 +24,7 @@ MODE_TUTORING = "korepetycje"
 MODE_ADVISOR = "doradca"
 MODE_QUICK = "doradca-szybko"
 QUICK_WORD = "szybko"
+QUICK_RE = re.compile(r"(?<!\w)szybko(?!\w)", re.IGNORECASE)
 UNREADABLE_NOTE = ("Stan nauki jest nieczytelny: zacznij od pierwszej lekcji planu "
                    "i nie zmieniaj pliku stanu.")
 SAVE_WARNING = "UWAGA: postępy nie zostały zapisane. Sprawdź plik: "
@@ -50,21 +52,23 @@ def _truncate(text: str) -> str:
 def run_shell_step(command: str, cwd: Path, shell: str,
                    timeout: int = SHELL_TIMEOUT) -> ShellResult:
     """Uruchamia komendę ucznia i zwraca jej wyjście oraz nowy katalog roboczy."""
-    script = command + "\n" + "printf '\\n" + PWD_MARKER + "%s\\n' \"$PWD\"\n"
+    marker = PWD_MARKER + secrets.token_hex(8) + "="
+    script = command + "\n" + "printf '\\n" + marker + "%s\\n' \"$PWD\"\n"
     new_cwd = cwd
     try:
-        run = subprocess.run([shell, "-c", script], cwd=cwd, capture_output=True, text=True,
+        run = subprocess.run([shell, "-c", script], cwd=cwd, stdout=subprocess.PIPE,
+                             stderr=subprocess.STDOUT, text=True,
                              stdin=subprocess.DEVNULL, timeout=timeout, check=False)
     except subprocess.TimeoutExpired:
         return ShellResult(TIMEOUT_NOTE, cwd, None)
+    except OSError as exc:
+        return ShellResult(f"(nie udało się uruchomić komendy: {exc})", cwd, None)
     output = run.stdout
     code = run.returncode
-    if run.stderr:
-        output += ("" if output.endswith("\n") or not output else "\n") + run.stderr
     kept: List[str] = []
     for line in output.splitlines():
-        if line.startswith(PWD_MARKER):
-            path = Path(line[len(PWD_MARKER):])
+        if line.startswith(marker):
+            path = Path(line[len(marker):])
             if path.is_dir():
                 new_cwd = path
         else:
@@ -74,7 +78,8 @@ def run_shell_step(command: str, cwd: Path, shell: str,
 
 
 def opening_message(mode: str, progress: brain.Progress, sysinfo: dict, machine: str,
-                    brain_root: Path, question: Optional[str] = None) -> str:
+                    brain_root: Path, question: Optional[str] = None,
+                    exercise_dir: Optional[Path] = None) -> str:
     lines = [
         f"[TRYB: {mode}]",
         f"[SYSTEM: {sysinfo['nazwa']} (dystrybucja {sysinfo['dystrybucja']}, "
@@ -83,6 +88,10 @@ def opening_message(mode: str, progress: brain.Progress, sysinfo: dict, machine:
         f"- Stan nauki: {brain.progress_path(brain_root)}",
         f"- Strona projektu: {brain.page_path(brain_root)}",
         f"- Ściągi: {brain_root / brain.CHEATS_REL}/",
+    ]
+    if exercise_dir is not None:
+        lines.append(f"- Folder ćwiczeń: {exercise_dir}")
+    lines += [
         "[STAN NAUKI]",
     ]
     if progress.ok:
@@ -101,8 +110,9 @@ def closing_message() -> str:
             "z dzisiejszej lekcji. Potem napisz jednym zdaniem, co zapisałeś.")
 
 
-def resume_message() -> str:
-    return ("Wróciłem do przerwanej rozmowy. Przypomnij w jednym zdaniu, na czym stanęliśmy, "
+def resume_message(mode: str = MODE_TUTORING) -> str:
+    return (f"[TRYB: {mode}]\n"
+            "Wróciłem do przerwanej rozmowy. Przypomnij w jednym zdaniu, na czym stanęliśmy, "
             "i kontynuuj.")
 
 
@@ -124,10 +134,21 @@ def load_last_session() -> Optional[dict]:
 
 
 def _prepare(cfg: Config, output_fn: Callable[[str], None]) -> Optional[str]:
-    """Tworzy pliki projektu i folder ćwiczeń; zwraca treść pliku stanu przed sesją."""
-    for warning in brain.ensure_project(cfg.brain_path, date.today().isoformat()):
+    """Tworzy pliki projektu i folder ćwiczeń, robi kopię; zwraca stan przed sesją."""
+    try:
+        warnings = brain.ensure_project(cfg.brain_path, date.today().isoformat())
+    except OSError as exc:
+        warnings = [f"Nie mogę przygotować plików projektu w {cfg.brain_path}: {exc}"]
+    for warning in warnings:
         output_fn(f"UWAGA: {warning}")
-    cfg.exercise_dir.mkdir(parents=True, exist_ok=True)
+    try:
+        brain.backup_project(cfg.brain_path)
+    except OSError as exc:
+        output_fn(f"UWAGA: nie udało się zrobić kopii plików projektu: {exc}")
+    try:
+        cfg.exercise_dir.mkdir(parents=True, exist_ok=True)
+    except OSError as exc:
+        output_fn(f"UWAGA: nie mogę utworzyć folderu ćwiczeń {cfg.exercise_dir}: {exc}")
     try:
         return brain.progress_path(cfg.brain_path).read_text(encoding="utf-8")
     except OSError:
@@ -153,6 +174,7 @@ def _exchange(client, message: str, session_id: Optional[str], output_fn: Callab
 
 
 def run_tutoring(cfg: Config, client, session_id: Optional[str] = None,
+                 mode: str = MODE_TUTORING,
                  input_fn: Callable[[], str] = input, output_fn: Callable[[str], None] = print) -> int:
     try:
         before = _prepare(cfg, output_fn)
@@ -160,12 +182,13 @@ def run_tutoring(cfg: Config, client, session_id: Optional[str] = None,
         shell = os.environ.get("SHELL") or "/bin/sh"
         cwd = cfg.exercise_dir
         if session_id:
-            pending = resume_message()
+            pending = resume_message(mode)
         else:
+            mode = MODE_TUTORING
             pending = opening_message(MODE_TUTORING, brain.read_progress(cfg.brain_path), sysinfo,
-                                      cfg.machine, cfg.brain_path)
+                                      cfg.machine, cfg.brain_path, exercise_dir=cfg.exercise_dir)
         while True:
-            session_id = _exchange(client, pending, session_id, output_fn, MODE_TUTORING)
+            session_id = _exchange(client, pending, session_id, output_fn, mode)
             closing = False
             while not closing:
                 try:
@@ -177,7 +200,7 @@ def run_tutoring(cfg: Config, client, session_id: Optional[str] = None,
                 if not line:
                     continue
                 if line == "koniec":
-                    pending = closing_message()
+                    pending = closing_message() if mode == MODE_TUTORING else ""
                     closing = True
                 elif line.startswith("!"):
                     command = line[1:].strip()
@@ -186,15 +209,17 @@ def run_tutoring(cfg: Config, client, session_id: Optional[str] = None,
                     result = run_shell_step(command, cwd, shell)
                     cwd = result.cwd
                     output_fn(result.text if result.text.strip() else "(brak wyjścia)")
-                    pending = (f"Wynik komendy (kod wyjścia {result.exit_code}):\n"
-                               f"$ {command}\n{result.text}")
+                    status = (f"kod wyjścia {result.exit_code}" if result.exit_code is not None
+                              else "komenda przerwana")
+                    pending = f"Wynik komendy ({status}):\n$ {command}\n{result.text}"
                     break
                 else:
                     pending = line
                     break
             if closing:
-                _exchange(client, pending, session_id, output_fn, MODE_TUTORING)
-                _check_saved(cfg, before, output_fn)
+                if mode == MODE_TUTORING:
+                    _exchange(client, pending, session_id, output_fn, MODE_TUTORING)
+                    _check_saved(cfg, before, output_fn)
                 return 0
     except OpenCodeError as exc:
         output_fn(f"Błąd: {exc}")
@@ -203,12 +228,13 @@ def run_tutoring(cfg: Config, client, session_id: Optional[str] = None,
 
 def run_advisor(cfg: Config, client, question: str,
                 output_fn: Callable[[str], None] = print) -> int:
-    quick = QUICK_WORD in question.lower()
+    quick = QUICK_RE.search(question) is not None
     mode = MODE_QUICK if quick else MODE_ADVISOR
     try:
         before = _prepare(cfg, output_fn)
         message = opening_message(mode, brain.read_progress(cfg.brain_path), system.detect_system(),
-                                  cfg.machine, cfg.brain_path, question=question)
+                                  cfg.machine, cfg.brain_path, question=question,
+                                  exercise_dir=cfg.exercise_dir)
         _exchange(client, message, None, output_fn, mode)
         if not quick:
             _check_saved(cfg, before, output_fn)

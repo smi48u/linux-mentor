@@ -48,6 +48,14 @@ class CliTest(unittest.TestCase):
         self.assertEqual(code, 0)
         self.assertEqual(run.call_args.kwargs["session_id"], "ses_9")
 
+    def test_dalej_passes_saved_advisor_mode(self):
+        saved = {"id": "ses_9", "mode": "doradca"}
+        with mock.patch.object(cli, "load_last_session", return_value=saved), \
+                mock.patch.object(cli, "run_tutoring", return_value=0) as run:
+            code, _, _ = self.run_cli(["dalej"])
+        self.assertEqual(code, 0)
+        self.assertEqual(run.call_args.kwargs, {"session_id": "ses_9", "mode": "doradca"})
+
     def test_dalej_without_saved_session_starts_fresh(self):
         with mock.patch.object(cli, "load_last_session", return_value=None), \
                 mock.patch.object(cli, "run_tutoring", return_value=0) as run:
@@ -69,10 +77,20 @@ class CliTest(unittest.TestCase):
         self.assertEqual(err, "")
 
     def test_stan_warns_when_state_unreadable(self):
+        path = brain.progress_path(self.vault)
+        path.parent.mkdir(parents=True)
+        path.write_text("pomieszana treść\n", encoding="utf-8")
         code, out, err = self.run_cli(["stan"])
         self.assertEqual(code, 0)
         self.assertIn("nieczytelny", out)
-        self.assertIn(str(brain.progress_path(self.vault)), out)
+        self.assertIn(str(path), out)
+
+    def test_stan_when_progress_missing_says_to_start_mentor(self):
+        code, out, err = self.run_cli(["stan"])
+        self.assertEqual(code, 0)
+        self.assertIn("Nie ma jeszcze pliku postępów", out)
+        self.assertIn("mentor", out)
+        self.assertNotIn("nieczytelny", out)
 
     def test_unknown_option_returns_2(self):
         with mock.patch.object(cli, "load") as load:

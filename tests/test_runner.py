@@ -92,7 +92,7 @@ class RunnerTest(unittest.TestCase):
         message = runner.opening_message(
             "korepetycje", self.progress(),
             {"nazwa": "CachyOS", "dystrybucja": "cachyos", "rodzina": "arch", "powloka": "zsh"},
-            "serwer", self.vault)
+            "serwer", self.vault, exercise_dir=self.cfg.exercise_dir)
         self.assertIn("[TRYB: korepetycje]", message)
         self.assertIn(
             "[SYSTEM: CachyOS (dystrybucja cachyos, rodzina arch); powłoka: zsh; maszyna: serwer]",
@@ -100,6 +100,7 @@ class RunnerTest(unittest.TestCase):
         self.assertIn(str(brain.progress_path(self.vault)), message)
         self.assertIn(str(brain.page_path(self.vault)), message)
         self.assertIn(str(self.vault / brain.CHEATS_REL), message)
+        self.assertIn(f"- Folder ćwiczeń: {self.cfg.exercise_dir}", message)
         self.assertIn("| 1. Pliki i terminal | 1.1 Poruszanie się | do zrobienia | — |", message)
         self.assertIn("Następna lekcja: 1.1 Poruszanie się", message)
         self.assertTrue(message.rstrip().endswith("Rozpocznij."))
@@ -190,6 +191,47 @@ class RunnerTest(unittest.TestCase):
                                             output_fn=self.out), 0)
         self.assertIn("[TRYB: doradca-szybko]", client.messages[0][0])
         self.assertNotIn("UWAGA", self.printed())
+
+    def test_shell_step_reports_missing_shell(self):
+        result = runner.run_shell_step("echo x", self.root, str(self.root / "brak-powłoki"))
+        self.assertIn("nie udało się uruchomić komendy", result.text)
+        self.assertEqual(result.cwd, self.root)
+        self.assertIsNone(result.exit_code)
+
+    def test_shell_step_reports_missing_cwd(self):
+        result = runner.run_shell_step("echo x", self.root / "nie-ma", "/bin/sh")
+        self.assertIn("nie udało się uruchomić komendy", result.text)
+        self.assertEqual(result.cwd, self.root / "nie-ma")
+
+    def test_each_session_backs_up_project_files_outside_brain(self):
+        for index in range(2):
+            client = FakeClient([("Odpowiedź", f"ses_b{index}")])
+            self.assertEqual(runner.run_advisor(self.cfg, client, "pytanie"), 0)
+        backups = list((self.root / "stan" / "linux-mentor" / "backups").iterdir())
+        self.assertGreaterEqual(len(backups), 2)
+        for folder in backups:
+            self.assertTrue((folder / "Postępy.md").is_file())
+            self.assertTrue((folder / "Nauka Linuksa.md").is_file())
+        self.assertEqual(list(self.vault.rglob("backups")), [])
+
+    def test_advisor_question_with_szybkosc_is_not_quick(self):
+        client = FakeClient([("Odpowiedź", "ses_7")])
+        self.assertEqual(runner.run_advisor(self.cfg, client, "jaka jest szybkość kopiowania",
+                                            output_fn=self.out), 0)
+        self.assertTrue(client.messages[0][0].startswith("[TRYB: doradca]\n"))
+        self.assertIn("UWAGA", self.printed())
+
+    def test_resume_advisor_keeps_mode_and_skips_save_check(self):
+        client = FakeClient([("Byliśmy przy zadaniach.", "ses_ad")])
+        code = runner.run_tutoring(self.cfg, client, session_id="ses_ad", mode="doradca",
+                                   input_fn=lambda: "koniec", output_fn=self.out)
+        self.assertEqual(code, 0)
+        self.assertEqual(len(client.messages), 1)
+        self.assertTrue(client.messages[0][0].startswith("[TRYB: doradca]\n"))
+        self.assertIn("Wróciłem", client.messages[0][0])
+        self.assertNotIn("UWAGA", self.printed())
+        self.assertIn("Byliśmy przy zadaniach.", self.printed())
+        self.assertEqual(runner.load_last_session(), {"id": "ses_ad", "mode": "doradca"})
 
     def test_last_session_roundtrip(self):
         self.assertIsNone(runner.load_last_session())

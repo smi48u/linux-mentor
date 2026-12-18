@@ -245,7 +245,14 @@ def main(argv: Optional[Sequence[str]] = None,
         return 1
     for warning in warnings:
         print(f"UWAGA: {warning}")
-    agent_file = config_dir / "opencode" / "agents" / f"{config.DEFAULT_AGENT}.md"
+    try:
+        saved = json.loads(
+            (config_dir / "linux-mentor" / "config.json").read_text(encoding="utf-8"))
+        agent_name = saved.get("agent") if isinstance(saved, dict) else None
+    except (OSError, ValueError):
+        agent_name = None
+    agent_file = (config_dir / "opencode" / "agents" /
+                  f"{agent_name or config.DEFAULT_AGENT}.md")
     print(f"Zainstalowano mentor.\n"
           f"- program: {home_dir / '.local' / 'bin' / 'mentor'}\n"
           f"- agent: {agent_file}\n"

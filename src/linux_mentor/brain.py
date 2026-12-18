@@ -138,13 +138,27 @@ def read_progress(brain_root: Path) -> Progress:
     return Progress(ok, "\n".join(rows), next_lesson)
 
 
-def _backup(brain_root: Path, backup_dir: Path) -> None:
+def _backup(brain_root: Path, backup_dir: Path) -> Optional[Path]:
+    sources = [path for path in (page_path(brain_root), progress_path(brain_root))
+               if path.is_file()]
+    if not sources:
+        return None
     stamp = datetime.now().strftime("%Y-%m-%d-%H%M%S-%f")
     target = backup_dir / stamp
-    target.mkdir(parents=True, exist_ok=True)
-    for path in (page_path(brain_root), progress_path(brain_root)):
-        if path.is_file():
-            shutil.copy2(path, target / path.name)
+    counter = 1
+    while target.exists():
+        counter += 1
+        target = backup_dir / f"{stamp}-{counter}"
+    target.mkdir(parents=True)
+    for path in sources:
+        shutil.copy2(path, target / path.name)
+    return target
+
+
+def backup_project(brain_root: Path, backup_dir: Optional[Path] = None) -> Optional[Path]:
+    """Kopiuje stronę projektu i plik postępów do katalogu kopii (poza Brainem)."""
+    backups = backup_dir if backup_dir is not None else state_dir() / "backups"
+    return _backup(brain_root, backups)
 
 
 def _add_hub_link(hub: Path) -> bool:
@@ -175,7 +189,13 @@ def _append_missing(brain_root: Path, today: str, backup_dir: Path) -> bool:
         return False
     _backup(brain_root, backup_dir)
     lines = text.split("\n")
-    last = max(i for i, line in enumerate(lines) if line.strip().startswith("|"))
+    header = next(i for i, line in enumerate(lines) if line.strip() == TABLE_HEADER)
+    last = header
+    for index in range(header + 1, len(lines)):
+        if lines[index].strip().startswith("|"):
+            last = index
+        else:
+            break
     lines[last + 1:last + 1] = [_row(lesson) for lesson in missing]
     text = "\n".join(lines)
     text = re.sub(r"^updated: .*$", f"updated: {today}", text, count=1, flags=re.MULTILINE)
@@ -190,29 +210,47 @@ def ensure_project(brain_root: Path, today: str, backup_dir: Optional[Path] = No
 
     page = page_path(brain_root)
     if not page.is_file():
-        page.parent.mkdir(parents=True, exist_ok=True)
-        page.write_text(_page_markdown(today), encoding="utf-8")
+        try:
+            page.parent.mkdir(parents=True, exist_ok=True)
+            page.write_text(_page_markdown(today), encoding="utf-8")
+        except OSError as exc:
+            warnings.append(f"Nie mogę utworzyć strony projektu {page}: {exc}")
 
     progress = progress_path(brain_root)
     if not progress.is_file():
-        progress.parent.mkdir(parents=True, exist_ok=True)
-        progress.write_text(_progress_markdown(today), encoding="utf-8")
+        try:
+            progress.parent.mkdir(parents=True, exist_ok=True)
+            progress.write_text(_progress_markdown(today), encoding="utf-8")
+        except OSError as exc:
+            warnings.append(f"Nie mogę utworzyć pliku postępów {progress}: {exc}")
     elif not read_progress(brain_root).ok:
         warnings.append(
-            f"Nie mogę odczytać tabeli w {PROGRESS_REL}. Nie zmieniam tego pliku; "
+            f"Nie mogę odczytać tabeli w {progress}. Nie zmieniam tego pliku; "
             "nauczyciel poprosi cię o ręczną poprawkę, jeśli zapis się nie powiedzie."
         )
     else:
-        _append_missing(brain_root, today, backups)
+        try:
+            _append_missing(brain_root, today, backups)
+        except OSError as exc:
+            warnings.append(f"Nie mogę dopisać nowych lekcji do {progress}: {exc}")
 
     cheats = brain_root / CHEATS_REL
     if not cheats.is_dir():
-        cheats.mkdir(parents=True, exist_ok=True)
-        (cheats / ".gitkeep").write_text("", encoding="utf-8")
+        try:
+            cheats.mkdir(parents=True, exist_ok=True)
+            (cheats / ".gitkeep").write_text("", encoding="utf-8")
+        except OSError as exc:
+            warnings.append(f"Nie mogę utworzyć katalogu ściąg {cheats}: {exc}")
 
     hub = brain_root / HUB_REL
-    if hub.is_file() and not _add_hub_link(hub):
-        warnings.append(
-            f"Nie znalazłem sekcji Linux w {HUB_REL}. Dodaj ręcznie link: {HUB_LINK}"
-        )
+    if hub.is_file():
+        try:
+            added = _add_hub_link(hub)
+        except OSError as exc:
+            warnings.append(f"Nie mogę zmienić huba {hub}: {exc}")
+            added = True
+        if not added:
+            warnings.append(
+                f"Nie znalazłem sekcji Linux w {hub}. Dodaj ręcznie link: {HUB_LINK}"
+            )
     return warnings

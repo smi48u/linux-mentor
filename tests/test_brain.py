@@ -1,6 +1,7 @@
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 from linux_mentor import brain
 
@@ -106,3 +107,19 @@ class BrainTest(unittest.TestCase):
         self.assertEqual(len(copies), 1)
         self.assertNotIn("| 7. ", copies[0].read_text(encoding="utf-8"))
         self.assertEqual(list(self.vault.rglob("Postępy*.md")), [path])
+
+    def test_hub_permission_error_becomes_warning(self):
+        with mock.patch.object(brain, "_add_hub_link", side_effect=PermissionError("odmowa")):
+            warnings = self.run_ensure()
+        self.assertTrue(any("Nie mogę zmienić huba" in w for w in warnings))
+        self.assertTrue(brain.progress_path(self.vault).is_file())
+        self.assertTrue((self.vault / brain.PAGE_REL).is_file())
+
+    def test_backup_project_copies_outside_brain(self):
+        self.assertIsNone(brain.backup_project(self.vault, backup_dir=self.backups))
+        self.run_ensure()
+        target = brain.backup_project(self.vault, backup_dir=self.backups)
+        self.assertIsNotNone(target)
+        self.assertTrue((target / "Nauka Linuksa.md").is_file())
+        self.assertTrue((target / "Postępy.md").is_file())
+        self.assertNotIn(self.vault, target.parents)

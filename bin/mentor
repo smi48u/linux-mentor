@@ -3,7 +3,13 @@
 import sys
 from pathlib import Path
 
-sys.path.insert(0, str(Path.home() / ".local" / "lib" / "linux-mentor"))
+LIB_DIR = Path.home() / ".local" / "lib" / "linux-mentor"
+if not (LIB_DIR / "linux_mentor" / "cli.py").is_file():
+    print("Błąd: program mentor nie jest zainstalowany. "
+          "Uruchom install.sh z katalogu linux-mentor.", file=sys.stderr)
+    sys.exit(1)
+
+sys.path.insert(0, str(LIB_DIR))
 
 from linux_mentor.cli import main
 
