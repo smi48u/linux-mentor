@@ -1,0 +1,69 @@
+"""Wejście programu `mentor`."""
+import sys
+from typing import List, Optional
+
+from . import brain
+from .config import Config, ConfigError, NotInstalledError, load
+from .opencode_client import OpenCodeClient, OpenCodeError
+from .runner import UNREADABLE_NOTE, load_last_session, run_advisor, run_tutoring
+
+USAGE = """mentor — korepetycje z Linuksa w terminalu
+
+Użycie:
+  mentor            zacznij lekcję (albo wróć do ostatniej rozmowy)
+  mentor dalej      wróć do przerwanej rozmowy
+  mentor stan       pokaż postępy i następną lekcję
+  mentor <pytanie>  zapytaj doradcę (odpowiedź i 1-2 ćwiczenia)
+
+W trakcie lekcji:
+  !<polecenie>      wykonaj polecenie w ~/linux-cwiczenia (np. !ls)
+  koniec            zakończ lekcję i zapisz postępy w Brainie
+"""
+
+
+def _client(cfg: Config) -> OpenCodeClient:
+    cfg.exercise_dir.mkdir(parents=True, exist_ok=True)
+    return OpenCodeClient(workdir=cfg.exercise_dir, model=cfg.model, agent=cfg.agent)
+
+
+def _stan(cfg: Config) -> int:
+    progress = brain.read_progress(cfg.brain_path)
+    if not progress.ok:
+        print(f"UWAGA: {UNREADABLE_NOTE}")
+        print(brain.progress_path(cfg.brain_path))
+        return 0
+    print(progress.table)
+    print(f"{brain.NEXT_PREFIX}{progress.next_lesson}")
+    return 0
+
+
+def main(argv: Optional[List[str]] = None) -> int:
+    args = list(sys.argv[1:] if argv is None else argv)
+    if args and args[0] in ("-h", "--help"):
+        print(USAGE)
+        return 0
+    if args and args[0].startswith("-"):
+        print(USAGE, file=sys.stderr)
+        return 2
+    try:
+        cfg = load()
+    except (NotInstalledError, ConfigError) as exc:
+        print(f"Błąd: {exc}", file=sys.stderr)
+        return 1
+    try:
+        if not args:
+            return run_tutoring(cfg, _client(cfg), session_id=None)
+        if args == ["dalej"]:
+            saved = load_last_session()
+            session_id = saved["id"] if saved else None
+            return run_tutoring(cfg, _client(cfg), session_id=session_id)
+        if args == ["stan"]:
+            return _stan(cfg)
+        return run_advisor(cfg, _client(cfg), " ".join(args))
+    except OpenCodeError as exc:
+        print(f"Błąd: {exc}", file=sys.stderr)
+        return 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())

@@ -1,0 +1,11 @@
+#!/usr/bin/env python3
+"""Launcher programu mentor: dodaje bibliotekę użytkownika i uruchamia CLI."""
+import sys
+from pathlib import Path
+
+sys.path.insert(0, str(Path.home() / ".local" / "lib" / "linux-mentor"))
+
+from linux_mentor.cli import main
+
+if __name__ == "__main__":
+    sys.exit(main())

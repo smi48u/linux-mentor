@@ -1,0 +1,1 @@
+"""Nauczyciel Linuksa w terminalu."""
