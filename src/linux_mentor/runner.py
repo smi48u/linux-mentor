@@ -8,7 +8,7 @@ from datetime import date
 from pathlib import Path
 from typing import Callable, List, NamedTuple, Optional
 
-from . import brain, system, ui
+from . import brain, courses, system, ui
 from .config import Config, state_dir
 from .opencode_client import OpenCodeClient, OpenCodeError, Reply
 
@@ -79,7 +79,9 @@ def run_shell_step(command: str, cwd: Path, shell: str,
 
 def opening_message(mode: str, progress: brain.Progress, sysinfo: dict, machine: str,
                     brain_root: Path, question: Optional[str] = None,
-                    exercise_dir: Optional[Path] = None) -> str:
+                    exercise_dir: Optional[Path] = None,
+                    course: Optional[courses.Course] = None,
+                    lesson_id: Optional[str] = None) -> str:
     lines = [
         f"[TRYB: {mode}]",
         f"[SYSTEM: {sysinfo['nazwa']} (dystrybucja {sysinfo['dystrybucja']}, "
@@ -98,6 +100,8 @@ def opening_message(mode: str, progress: brain.Progress, sysinfo: dict, machine:
         lines += [progress.table, f"{brain.NEXT_PREFIX}{progress.next_lesson}"]
     else:
         lines.append(UNREADABLE_NOTE)
+    if course is not None:
+        lines.append(courses.context_block(course, lesson_id))
     if question is not None:
         lines += ["[PYTANIE]", question]
     lines += ["", "Rozpocznij."]
@@ -110,10 +114,15 @@ def closing_message() -> str:
             "z dzisiejszej lekcji. Potem napisz jednym zdaniem, co zapisałeś.")
 
 
-def resume_message(mode: str = MODE_TUTORING) -> str:
-    return (f"[TRYB: {mode}]\n"
-            "Wróciłem do przerwanej rozmowy. Przypomnij w jednym zdaniu, na czym stanęliśmy, "
-            "i kontynuuj.")
+def resume_message(mode: str = MODE_TUTORING,
+                   course: Optional[courses.Course] = None,
+                   lesson_id: Optional[str] = None) -> str:
+    message = (f"[TRYB: {mode}]\n"
+               "Wróciłem do przerwanej rozmowy. Przypomnij w jednym zdaniu, na czym stanęliśmy, "
+               "i kontynuuj.")
+    if course is not None:
+        message += "\n" + courses.context_block(course, lesson_id)
+    return message
 
 
 def save_last_session(session_id: str, mode: str) -> None:
@@ -142,6 +151,12 @@ def _prepare(cfg: Config, output_fn: Callable[[str], None]) -> Optional[str]:
     for warning in warnings:
         output_fn(ui.paint(f"UWAGA: {warning}", "warning"))
     try:
+        course_warnings = courses.ensure_courses(cfg.brain_path)
+    except OSError as exc:
+        course_warnings = [f"Nie mogę przygotować map kursów w {cfg.brain_path}: {exc}"]
+    for warning in course_warnings:
+        output_fn(ui.paint(f"UWAGA: {warning}", "warning"))
+    try:
         brain.backup_project(cfg.brain_path)
     except OSError as exc:
         output_fn(ui.paint(f"UWAGA: nie udało się zrobić kopii plików projektu: {exc}",
@@ -155,6 +170,18 @@ def _prepare(cfg: Config, output_fn: Callable[[str], None]) -> Optional[str]:
         return brain.progress_path(cfg.brain_path).read_text(encoding="utf-8")
     except OSError:
         return None
+
+
+def _active_course(cfg: Config,
+                   output_fn: Callable[[str], None]) -> Optional[courses.Course]:
+    try:
+        course, warnings = courses.active_course(cfg.brain_path)
+    except OSError as exc:
+        output_fn(ui.paint(f"UWAGA: nie mogę odczytać aktywnego kursu: {exc}", "warning"))
+        return None
+    for warning in warnings:
+        output_fn(ui.paint(f"UWAGA: {warning}", "warning"))
+    return course
 
 
 def _check_saved(cfg: Config, before: Optional[str], output_fn: Callable[[str], None]) -> None:
@@ -189,15 +216,21 @@ def run_tutoring(cfg: Config, client, session_id: Optional[str] = None,
                  input_fn: Callable[[], str] = input, output_fn: Callable[[str], None] = print) -> int:
     try:
         before = _prepare(cfg, output_fn)
+        course = _active_course(cfg, output_fn)
         sysinfo = system.detect_system()
         shell = os.environ.get("SHELL") or "/bin/sh"
         cwd = cfg.exercise_dir
+        progress = brain.read_progress(cfg.brain_path)
+        lesson_id = (courses.lesson_id_from_next(progress.next_lesson)
+                     if progress.ok else None)
         if session_id:
-            pending = resume_message(mode)
+            pending = resume_message(mode, course, lesson_id)
         else:
             mode = MODE_TUTORING
-            pending = opening_message(MODE_TUTORING, brain.read_progress(cfg.brain_path), sysinfo,
-                                      cfg.machine, cfg.brain_path, exercise_dir=cfg.exercise_dir)
+            pending = opening_message(MODE_TUTORING, progress, sysinfo,
+                                      cfg.machine, cfg.brain_path,
+                                      exercise_dir=cfg.exercise_dir,
+                                      course=course, lesson_id=lesson_id)
         while True:
             session_id = _exchange(client, pending, session_id, output_fn, mode)
             closing = False

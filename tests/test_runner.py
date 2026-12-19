@@ -5,7 +5,7 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from linux_mentor import brain, config, runner
+from linux_mentor import brain, config, courses, runner
 
 
 class FakeClient:
@@ -121,6 +121,32 @@ class RunnerTest(unittest.TestCase):
             "komputer", self.vault)
         self.assertIn("Stan nauki jest nieczytelny", message)
 
+    def test_opening_message_contains_course_context_before_question(self):
+        progress = self.progress()
+        self.assertEqual(courses.ensure_courses(self.vault), [])
+        found, warnings = courses.discover_courses(self.vault)
+        self.assertEqual(warnings, [])
+        essentials = next(c for c in found if c.id == "lpi-linux-essentials")
+        message = runner.opening_message(
+            "korepetycje", progress,
+            {"nazwa": "D", "dystrybucja": "debian", "rodzina": "debian", "powloka": "bash"},
+            "komputer", self.vault, question="pytanie", course=essentials, lesson_id="1.1")
+        self.assertIn("[KURS: LPI Linux Essentials (010-200)]", message)
+        self.assertIn(f"Plik kursu: {essentials.path}", message)
+        self.assertIn("- 012.3 Pliki, katalogi i ścieżki — lab: OverTheWire Bandit 0–1", message)
+        self.assertLess(message.index("[KURS:"), message.index("[PYTANIE]"))
+
+    def test_resume_message_includes_course_context(self):
+        self.assertEqual(courses.ensure_courses(self.vault), [])
+        found, _ = courses.discover_courses(self.vault)
+        essentials = next(c for c in found if c.id == "lpi-linux-essentials")
+        message = runner.resume_message("korepetycje", essentials, "1.2")
+        self.assertIn("[TRYB: korepetycje]", message)
+        self.assertIn("Wróciłem", message)
+        self.assertIn("[KURS: LPI Linux Essentials (010-200)]", message)
+        self.assertIn("Bieżąca lekcja 1.2:", message)
+        self.assertNotIn("[KURS:", runner.resume_message())
+
     # --- sesje ---
     def replier(self, change_progress):
         def on_message(message):
@@ -176,6 +202,68 @@ class RunnerTest(unittest.TestCase):
         self.assertEqual(runner.run_tutoring(self.cfg, client, input_fn=lambda: "koniec",
                                              output_fn=self.out), 1)
         self.assertIn("OpenCode zwrócił błąd", self.printed())
+
+    def test_tutoring_creates_missing_maps_and_backs_them_up(self):
+        lines = iter(["koniec"])
+        client = FakeClient([("Cześć", "ses_map"), ("Zapisałem.", "ses_map")], self.replier(True))
+        self.assertEqual(runner.run_tutoring(self.cfg, client, input_fn=lambda: next(lines),
+                                             output_fn=self.out), 0)
+        kursy = self.vault / brain.KURSY_REL
+        for name in ("lpi-linux-essentials.md", "lpic-1.md", "laby-praktyczne.md"):
+            self.assertTrue((kursy / name).is_file())
+        backups = list((self.root / "stan" / "linux-mentor" / "backups").iterdir())
+        self.assertTrue(any((folder / "Kursy" / "lpi-linux-essentials.md").is_file()
+                            for folder in backups))
+
+    def test_tutoring_with_active_course_sends_context_on_start_and_resume(self):
+        self.assertEqual(courses.ensure_courses(self.vault), [])
+        found, _ = courses.discover_courses(self.vault)
+        courses.set_active(self.vault, courses.match_course("lpi", found).course)
+        lines = iter(["koniec"])
+        client = FakeClient([("Cześć", "ses_k"), ("Zapisałem.", "ses_k")], self.replier(False))
+        self.assertEqual(runner.run_tutoring(self.cfg, client, input_fn=lambda: next(lines),
+                                             output_fn=self.out), 0)
+        start = client.messages[0][0]
+        self.assertIn("[KURS: LPI Linux Essentials (010-200)]", start)
+        self.assertIn("- 012.3 Pliki, katalogi i ścieżki — lab: OverTheWire Bandit 0–1", start)
+
+        client2 = FakeClient([("Wracamy", "ses_k"), ("Zapisałem.", "ses_k")], self.replier(False))
+        self.assertEqual(runner.run_tutoring(self.cfg, client2, session_id="ses_k",
+                                             mode="korepetycje",
+                                             input_fn=lambda: "koniec", output_fn=self.out), 0)
+        resume = client2.messages[0][0]
+        self.assertIn("[KURS: LPI Linux Essentials (010-200)]", resume)
+        self.assertIn("Bieżąca lekcja 1.1:", resume)
+
+    def test_tutoring_warns_about_unknown_active_course(self):
+        self.assertEqual(courses.ensure_courses(self.vault), [])
+        (brain.kursy_dir(self.vault) / courses.AKTYWNY_NAME).write_text(
+            "---\ntype: reference\naktywny: nie-ma\n---\n", encoding="utf-8")
+        lines = iter(["koniec"])
+        client = FakeClient([("Cześć", "ses_u"), ("Zapisałem.", "ses_u")], self.replier(True))
+        self.assertEqual(runner.run_tutoring(self.cfg, client, input_fn=lambda: next(lines),
+                                             output_fn=self.out), 0)
+        self.assertIn("UWAGA", self.printed())
+        self.assertIn("nie istnieje", self.printed())
+        self.assertNotIn("[KURS:", client.messages[0][0])
+
+    def test_tutoring_reports_course_prepare_error_as_warning(self):
+        lines = iter(["koniec"])
+        client = FakeClient([("Cześć", "ses_e"), ("Zapisałem.", "ses_e")], self.replier(True))
+        with mock.patch.object(runner.courses, "ensure_courses", side_effect=OSError("odmowa")):
+            self.assertEqual(runner.run_tutoring(self.cfg, client,
+                                                 input_fn=lambda: next(lines),
+                                                 output_fn=self.out), 0)
+        self.assertIn("UWAGA", self.printed())
+        self.assertIn("map kursów", self.printed())
+
+    def test_advisor_does_not_receive_course_context(self):
+        self.assertEqual(courses.ensure_courses(self.vault), [])
+        found, _ = courses.discover_courses(self.vault)
+        courses.set_active(self.vault, courses.match_course("lpi", found).course)
+        client = FakeClient([("Odpowiedź", "ses_dor")])
+        self.assertEqual(runner.run_advisor(self.cfg, client, "pytanie", output_fn=self.out), 0)
+        self.assertNotIn("[KURS:", client.messages[0][0])
 
     def test_advisor_single_call_and_save_check(self):
         client = FakeClient([("Odpowiedź", "ses_5")])
