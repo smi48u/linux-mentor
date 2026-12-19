@@ -351,8 +351,9 @@ class RunnerTest(unittest.TestCase):
                                                  input_fn=lambda: next(lines),
                                                  output_fn=self.out), 0)
         text = self.printed()
-        self.assertIn("\033[1;35m## Pliki\033[0m", text)
-        self.assertIn("\033[1;33m`ls`\033[0m", text)
+        self.assertIn("\033[1;35mPliki\033[0m", text)
+        self.assertIn("\033[1;33mls\033[0m", text)
+        self.assertNotIn("##", text)
 
     def test_resume_advisor_keeps_mode_and_skips_save_check(self):
         client = FakeClient([("Byliśmy przy zadaniach.", "ses_ad")])
