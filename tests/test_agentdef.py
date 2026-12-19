@@ -18,14 +18,22 @@ class AgentDefTest(unittest.TestCase):
             template, instructions, plan.render_plan_markdown(),
             "/home/x/Brain", "/home/x/linux-cwiczenia", "opencode-go/deepseek-v4.1-flash")
 
-    def test_deny_rule_is_first_and_paths_and_plan_are_substituted(self):
+    def test_deny_rule_is_first_and_course_edits_are_denied_after_allows(self):
         text = self.render()
         rules = [line.strip() for line in text.splitlines()
                  if line.strip().startswith("- {action:")]
-        self.assertTrue(rules)
         self.assertIn("effect: deny", rules[0])
         self.assertTrue(any("effect: allow" in rule for rule in rules[1:]))
-        self.assertTrue(all("effect: deny" not in rule for rule in rules[1:]))
+        course_dir_deny = ('- {action: "edit", resource: "/home/x/Brain/20 Projekty/'
+                           'Nauka Linuksa/Kursy", effect: deny}')
+        course_file_deny = ('- {action: "edit", resource: "/home/x/Brain/20 Projekty/'
+                            'Nauka Linuksa/Kursy/*", effect: deny}')
+        self.assertIn(course_dir_deny, rules)
+        self.assertIn(course_file_deny, rules)
+        allow_edit = next(i for i, r in enumerate(rules)
+                          if 'resource: "/home/x/Brain/20 Projekty/Nauka Linuksa/*"' in r)
+        self.assertGreater(rules.index(course_file_deny), allow_edit)
+        self.assertTrue(any(r.startswith('- {action: "read"') for r in rules))
         self.assertNotIn("{{", text)
         self.assertIn("/home/x/Brain", text)
         self.assertIn("/home/x/linux-cwiczenia", text)
@@ -53,7 +61,8 @@ class AgentDefTest(unittest.TestCase):
                          "Następna lekcja", "type: note", "area: linux",
                          "source: linux-mentor", "## Zadania", "doradca-szybko",
                          "szybko", "| Moduł | Lekcja | Status | Data |",
-                         "Arch", "Debian", "Ubuntu", "serwer", "!"):
+                         "Arch", "Debian", "Ubuntu", "serwer", "!",
+                         "[KURS:", "Kursy/", "Aktywny.md", "mentor kurs", "lab"):
             self.assertIn(expected, instructions)
 
     def test_unknown_placeholder_raises(self):
