@@ -3,6 +3,7 @@ import stat
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 from linux_mentor import brain, config, runner
 
@@ -220,6 +221,19 @@ class RunnerTest(unittest.TestCase):
                                             output_fn=self.out), 0)
         self.assertTrue(client.messages[0][0].startswith("[TRYB: doradca]\n"))
         self.assertIn("UWAGA", self.printed())
+
+    def test_colored_output_with_teacher_shell_and_prompt(self):
+        with mock.patch.object(runner.ui, "color_enabled", return_value=True):
+            lines = iter(["!echo hej", "koniec"])
+            client = FakeClient([("Cześć", "ses_c1"), ("Widzę", "ses_c1"), ("Koniec", "ses_c1")],
+                                self.replier(True))
+            self.assertEqual(runner.run_tutoring(self.cfg, client,
+                                                 input_fn=lambda: next(lines),
+                                                 output_fn=self.out), 0)
+        text = self.printed()
+        self.assertIn("\033[36mCześć", text)
+        self.assertIn("↳ wynik: echo hej", text)
+        self.assertIn("\033[33mhej", text)
 
     def test_resume_advisor_keeps_mode_and_skips_save_check(self):
         client = FakeClient([("Byliśmy przy zadaniach.", "ses_ad")])

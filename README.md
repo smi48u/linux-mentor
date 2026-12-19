@@ -51,6 +51,19 @@ W trakcie korepetycji:
 
 Zasady nauczyciela: najpierw jeden najlepszy sposób niezależny od dystrybucji, potem różnice dla Arch, Debiana i Ubuntu; krótkie odpowiedzi; ostrzeżenie, co robi komenda, zanim każę użyć `sudo` lub czegoś niszczącego; na serwerze tylko zadania bezpieczne dla usług.
 
+## Kolory
+
+Na prawdziwym terminalu `mentor` koloruje wyjście, żeby nie zlewało się w jedną białą całość:
+
+- odpowiedź nauczyciela — cyjan, oddzielona przygaszoną linią;
+- wynik komendy `!...` — żółty, z podpisem `↳ wynik: <komenda>`;
+- ostrzeżenia (np. brak zapisu postępów) — czerwone;
+- znak zachęty `Ty ›` — zielony;
+- tabela i następna lekcja w `mentor stan` — bez zmian, z niebieską linią `Następna lekcja:`.
+
+Kolory wyłącza zmienna `NO_COLOR=1` (np. `NO_COLOR=1 mentor`) albo uruchomienie poza terminalem (pipe, przekierowanie do pliku). `MENTOR_COLOR=1` wymusza kolory nawet przy `NO_COLOR`, a `MENTOR_COLOR=0` wyłącza je zawsze.
+
+
 ## Gdzie są postępy
 
 Program zapisuje w Brainie:

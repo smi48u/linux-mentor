@@ -8,7 +8,7 @@ from datetime import date
 from pathlib import Path
 from typing import Callable, List, NamedTuple, Optional
 
-from . import brain, system
+from . import brain, system, ui
 from .config import Config, state_dir
 from .opencode_client import OpenCodeClient, OpenCodeError, Reply
 
@@ -140,15 +140,17 @@ def _prepare(cfg: Config, output_fn: Callable[[str], None]) -> Optional[str]:
     except OSError as exc:
         warnings = [f"Nie mogę przygotować plików projektu w {cfg.brain_path}: {exc}"]
     for warning in warnings:
-        output_fn(f"UWAGA: {warning}")
+        output_fn(ui.paint(f"UWAGA: {warning}", "warning"))
     try:
         brain.backup_project(cfg.brain_path)
     except OSError as exc:
-        output_fn(f"UWAGA: nie udało się zrobić kopii plików projektu: {exc}")
+        output_fn(ui.paint(f"UWAGA: nie udało się zrobić kopii plików projektu: {exc}",
+                           "warning"))
     try:
         cfg.exercise_dir.mkdir(parents=True, exist_ok=True)
     except OSError as exc:
-        output_fn(f"UWAGA: nie mogę utworzyć folderu ćwiczeń {cfg.exercise_dir}: {exc}")
+        output_fn(ui.paint(f"UWAGA: nie mogę utworzyć folderu ćwiczeń {cfg.exercise_dir}: {exc}",
+                           "warning"))
     try:
         return brain.progress_path(cfg.brain_path).read_text(encoding="utf-8")
     except OSError:
@@ -161,16 +163,25 @@ def _check_saved(cfg: Config, before: Optional[str], output_fn: Callable[[str], 
     except OSError:
         after = None
     if after == before:
-        output_fn(SAVE_WARNING + str(brain.progress_path(cfg.brain_path)))
+        output_fn(ui.paint(SAVE_WARNING + str(brain.progress_path(cfg.brain_path)), "warning"))
 
 
 def _exchange(client, message: str, session_id: Optional[str], output_fn: Callable[[str], None],
               mode: str) -> str:
     reply = client.ask(message, session_id)
-    output_fn(reply.text + "\n")
+    if ui.color_enabled():
+        output_fn(ui.paint("─" * 48, "dim"))
+    output_fn(ui.paint(reply.text, "teacher") + "\n")
     session_id = session_id or reply.session_id or ""
     save_last_session(session_id, mode)
     return session_id
+
+
+def _read_line(input_fn: Callable[[], str]) -> str:
+    """Czyta linię od ucznia; na terminalu pokazuje kolorowy znak zachęty."""
+    if input_fn is input and ui.color_enabled():
+        return input(ui.paint("Ty › ", "prompt"))
+    return input_fn()
 
 
 def run_tutoring(cfg: Config, client, session_id: Optional[str] = None,
@@ -192,7 +203,7 @@ def run_tutoring(cfg: Config, client, session_id: Optional[str] = None,
             closing = False
             while not closing:
                 try:
-                    line = input_fn()
+                    line = _read_line(input_fn)
                 except EOFError:
                     line = "koniec"
                     output_fn("")
@@ -208,7 +219,10 @@ def run_tutoring(cfg: Config, client, session_id: Optional[str] = None,
                         continue
                     result = run_shell_step(command, cwd, shell)
                     cwd = result.cwd
-                    output_fn(result.text if result.text.strip() else "(brak wyjścia)")
+                    if ui.color_enabled():
+                        output_fn(ui.paint(f"↳ wynik: {command}", "dim"))
+                    output_fn(ui.paint(result.text if result.text.strip() else "(brak wyjścia)",
+                                       "shell"))
                     status = (f"kod wyjścia {result.exit_code}" if result.exit_code is not None
                               else "komenda przerwana")
                     pending = f"Wynik komendy ({status}):\n$ {command}\n{result.text}"
@@ -222,7 +236,7 @@ def run_tutoring(cfg: Config, client, session_id: Optional[str] = None,
                     _check_saved(cfg, before, output_fn)
                 return 0
     except OpenCodeError as exc:
-        output_fn(f"Błąd: {exc}")
+        output_fn(ui.paint(f"Błąd: {exc}", "warning"))
         return 1
 
 
@@ -240,5 +254,5 @@ def run_advisor(cfg: Config, client, question: str,
             _check_saved(cfg, before, output_fn)
         return 0
     except OpenCodeError as exc:
-        output_fn(f"Błąd: {exc}")
+        output_fn(ui.paint(f"Błąd: {exc}", "warning"))
         return 1

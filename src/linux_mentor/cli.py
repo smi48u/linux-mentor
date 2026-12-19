@@ -2,7 +2,7 @@
 import sys
 from typing import List, Optional
 
-from . import brain
+from . import brain, ui
 from .config import Config, ConfigError, NotInstalledError, load
 from .opencode_client import OpenCodeClient, OpenCodeError
 from .runner import (MODE_TUTORING, UNREADABLE_NOTE, load_last_session, run_advisor,
@@ -35,11 +35,11 @@ def _stan(cfg: Config) -> int:
         return 0
     progress = brain.read_progress(cfg.brain_path)
     if not progress.ok:
-        print(f"UWAGA: {UNREADABLE_NOTE}")
+        print(ui.paint(f"UWAGA: {UNREADABLE_NOTE}", "warning"))
         print(path)
         return 0
     print(progress.table)
-    print(f"{brain.NEXT_PREFIX}{progress.next_lesson}")
+    print(ui.paint(f"{brain.NEXT_PREFIX}{progress.next_lesson}", "info"))
     return 0
 
 
@@ -54,7 +54,7 @@ def main(argv: Optional[List[str]] = None) -> int:
     try:
         cfg = load()
     except (NotInstalledError, ConfigError) as exc:
-        print(f"Błąd: {exc}", file=sys.stderr)
+        print(ui.paint(f"Błąd: {exc}", "warning", stream=sys.stderr), file=sys.stderr)
         return 1
     try:
         if not args:
@@ -68,7 +68,7 @@ def main(argv: Optional[List[str]] = None) -> int:
             return _stan(cfg)
         return run_advisor(cfg, _client(cfg), " ".join(args))
     except (OpenCodeError, OSError) as exc:
-        print(f"Błąd: {exc}", file=sys.stderr)
+        print(ui.paint(f"Błąd: {exc}", "warning", stream=sys.stderr), file=sys.stderr)
         return 1
 
 
