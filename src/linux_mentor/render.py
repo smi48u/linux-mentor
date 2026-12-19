@@ -7,8 +7,6 @@ from . import ui
 Token = Tuple[str, Tuple[str, ...]]
 CodeState = Optional[Tuple[str, int, str]]
 
-_INLINE_RE = re.compile(
-    r"`([^`\n]+)`|\*\*(.+?)\*\*|(?<!\*)\*(?!\*)(.+?)(?<!\*)\*(?!\*)")
 _HEADING_RE = re.compile(r"^ {0,3}#{1,6}(?:\s+(.*))?$")
 _FENCE_RE = re.compile(r"^ {0,3}(`{3,}|~{3,})(.*)$")
 _LIST_RE = re.compile(r"^(\s*)([-*+]|\d+[.)])(\s+)(.*)$")
@@ -45,21 +43,103 @@ def _render_tokens(tokens: Sequence[Token]) -> str:
     return "".join(result)
 
 
+def _valid_open(text: str, index: int, delimiter: str) -> bool:
+    before = text[index - 1] if index > 0 else ""
+    after_index = index + len(delimiter)
+    if after_index >= len(text):
+        return False
+    after = text[after_index]
+    if before and (before in "\\*" or before.isalnum() or before in "_/"):
+        return False
+    if after.isspace() or after in "*./":
+        return False
+    return True
+
+
+def _find_close(text: str, start: int, delimiter: str) -> Optional[int]:
+    index = start
+    length = len(text)
+    width = len(delimiter)
+    while index <= length - width:
+        char = text[index]
+        if char == "\\" and index + 1 < length:
+            index += 2
+            continue
+        if char == "`":
+            end = text.find("`", index + 1)
+            if end > index + 1:
+                index = end + 1
+                continue
+            index += 1
+            continue
+        if text.startswith(delimiter, index):
+            before = text[index - 1] if index > 0 else ""
+            after_index = index + width
+            after = text[after_index] if after_index < length else ""
+            if before and (before.isspace() or before in "/*\\"):
+                index += 1
+                continue
+            if after == "*":
+                index += 1
+                continue
+            if width == 1 and before == "*":
+                index += 1
+                continue
+            return index
+        index += 1
+    return None
+
+
 def _parse_inline(text: str, styles: Tuple[str, ...] = ()) -> List[Token]:
     tokens: List[Token] = []
-    position = 0
-    for match in _INLINE_RE.finditer(text):
-        if match.start() > position:
-            tokens.append((text[position:match.start()], styles))
-        if match.group(1) is not None:
-            tokens.append((match.group(1), styles + ("code",)))
-        elif match.group(2) is not None:
-            tokens.extend(_parse_inline(match.group(2), styles + ("bold",)))
-        else:
-            tokens.extend(_parse_inline(match.group(3), styles + ("italic",)))
-        position = match.end()
-    if position < len(text):
-        tokens.append((text[position:], styles))
+    plain: List[str] = []
+    length = len(text)
+
+    def flush() -> None:
+        if plain:
+            tokens.append(("".join(plain), styles))
+            plain.clear()
+
+    index = 0
+    while index < length:
+        char = text[index]
+        if char == "\\" and index + 1 < length:
+            plain.append(text[index:index + 2])
+            index += 2
+            continue
+        if char == "`":
+            end = text.find("`", index + 1)
+            if end > index + 1:
+                flush()
+                tokens.append((text[index + 1:end], styles + ("code",)))
+                index = end + 1
+                continue
+            plain.append(char)
+            index += 1
+            continue
+        if char == "*":
+            matched = False
+            for delimiter, extra in (("***", ("bold", "italic")),
+                                     ("**", ("bold",)),
+                                     ("*", ("italic",))):
+                if not text.startswith(delimiter, index):
+                    continue
+                if not _valid_open(text, index, delimiter):
+                    continue
+                end = _find_close(text, index + len(delimiter), delimiter)
+                if end is None:
+                    continue
+                flush()
+                inner = text[index + len(delimiter):end]
+                tokens.extend(_parse_inline(inner, styles + extra))
+                index = end + len(delimiter)
+                matched = True
+                break
+            if matched:
+                continue
+        plain.append(char)
+        index += 1
+    flush()
     return tokens
 
 

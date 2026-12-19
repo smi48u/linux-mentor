@@ -64,6 +64,22 @@ class RenderTest(unittest.TestCase):
         for text in ("**niedomknięte", "`niedomknięty", "*niedomknięta"):
             self.assertEqual(render.format_teacher(text, force=True), text)
 
+    def test_asterisks_in_prose_globs_multiplication_and_escapes_stay_literal(self):
+        samples = [
+            "2 * 3 * 4",
+            "pliki *.conf i *.txt",
+            "**/*.txt i **/*.md",
+            r"\*literal\*",
+        ]
+        for text in samples:
+            self.assertEqual(render.format_teacher(text, force=True), text)
+
+    def test_triple_asterisks_render_bold_italic_without_markers(self):
+        out = render.format_teacher("***ważne***", force=True)
+        self.assertEqual(strip_ansi(out), "ważne")
+        self.assertNotIn("*", out)
+        self.assertIn("\x1b[1;3mważne" + RESET, out)
+
     def test_crlf_and_missing_final_newline_are_preserved(self):
         self.assertEqual(render.format_teacher("proza\r\n`x`", force=True),
                          "proza\r\n" + CODE + "x" + RESET)

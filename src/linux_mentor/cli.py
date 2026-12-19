@@ -112,6 +112,12 @@ def _kurs(cfg: Config, args: List[str]) -> int:
     return 0
 
 
+def _interrupted() -> int:
+    print()
+    print(ui.paint("Przerwano.", "dim"))
+    return 130
+
+
 def main(argv: Optional[List[str]] = None) -> int:
     args = list(sys.argv[1:] if argv is None else argv)
     if args and args[0] in ("-h", "--help"):
@@ -125,6 +131,8 @@ def main(argv: Optional[List[str]] = None) -> int:
     except (NotInstalledError, ConfigError) as exc:
         print(ui.paint(f"Błąd: {exc}", "warning", stream=sys.stderr), file=sys.stderr)
         return 1
+    except KeyboardInterrupt:
+        return _interrupted()
     try:
         if args and args[0] == "kurs":
             return _kurs(cfg, args[1:])
@@ -142,9 +150,7 @@ def main(argv: Optional[List[str]] = None) -> int:
         print(ui.paint(f"Błąd: {exc}", "warning", stream=sys.stderr), file=sys.stderr)
         return 1
     except KeyboardInterrupt:
-        print()
-        print(ui.paint("Przerwano.", "dim"))
-        return 130
+        return _interrupted()
 
 
 if __name__ == "__main__":

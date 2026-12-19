@@ -57,6 +57,15 @@ class CliTest(unittest.TestCase):
             self.assertIn("Przerwano.", out, argv)
             self.assertNotIn("Traceback", out + err, argv)
 
+    def test_keyboard_interrupt_during_load_prints_clean_message(self):
+        out, err = io.StringIO(), io.StringIO()
+        with mock.patch.object(cli, "load", side_effect=KeyboardInterrupt), \
+                redirect_stdout(out), redirect_stderr(err):
+            code = cli.main([])
+        self.assertEqual(code, 130)
+        self.assertIn("Przerwano.", out.getvalue())
+        self.assertNotIn("Traceback", out.getvalue() + err.getvalue())
+
     def test_no_args_starts_tutoring(self):
         with mock.patch.object(cli, "run_tutoring", return_value=0) as run:
             code, _, _ = self.run_cli([])
