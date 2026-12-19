@@ -215,6 +215,13 @@ class RunnerTest(unittest.TestCase):
         self.assertTrue(any((folder / "Kursy" / "lpi-linux-essentials.md").is_file()
                             for folder in backups))
 
+    def test_tutoring_without_active_course_sends_no_course_context(self):
+        lines = iter(["koniec"])
+        client = FakeClient([("Cześć", "ses_n"), ("Zapisałem.", "ses_n")], self.replier(True))
+        self.assertEqual(runner.run_tutoring(self.cfg, client, input_fn=lambda: next(lines),
+                                             output_fn=self.out), 0)
+        self.assertNotIn("[KURS:", client.messages[0][0])
+
     def test_tutoring_with_active_course_sends_context_on_start_and_resume(self):
         self.assertEqual(courses.ensure_courses(self.vault), [])
         found, _ = courses.discover_courses(self.vault)

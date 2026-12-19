@@ -164,6 +164,12 @@ class CliTest(unittest.TestCase):
         self.assertEqual(code, 1)
         self.assertIn("Nie znalazłem kursu", out)
 
+    def test_kurs_numeric_choice_takes_precedence_over_substring(self):
+        code, out, _ = self.run_cli(["kurs", "1"])
+        self.assertEqual(code, 0)
+        self.assertIn("Ustawiono aktywny kurs: Laby praktyczne", out)
+        self.assertEqual(courses.read_active_id(self.vault)[0], "laby-praktyczne")
+
     def test_kurs_save_error_returns_warning_and_1(self):
         with mock.patch.object(courses, "set_active", side_effect=OSError("odmowa")):
             code, out, _ = self.run_cli(["kurs", "lpi"])

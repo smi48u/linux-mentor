@@ -62,6 +62,13 @@ def _split_frontmatter(text: str) -> Tuple[Dict[str, str], str]:
     return meta, "\n".join(lines[end + 1:])
 
 
+def _has_unterminated_frontmatter(text: str) -> bool:
+    lines = text.lstrip("\ufeff").splitlines()
+    if not lines or lines[0].strip() != "---":
+        return False
+    return not any(line.strip() == "---" for line in lines[1:])
+
+
 def _parse_aliases(raw: str) -> Tuple[str, ...]:
     raw = raw.strip()
     if raw.startswith("[") and raw.endswith("]"):
@@ -124,8 +131,11 @@ def parse_course(path: Path) -> Tuple[Optional[Course], List[str]]:
     """Czyta plik mapy kursu; zwraca kurs (albo None) i polskie ostrzeżenia."""
     try:
         text = path.read_text(encoding="utf-8")
-    except OSError as exc:
+    except (OSError, UnicodeDecodeError) as exc:
         return None, [f"Nie mogę odczytać pliku kursu {path}: {exc}"]
+    if _has_unterminated_frontmatter(text):
+        return None, [f"Plik kursu {path} ma niepełny frontmatter "
+                      "(brak zamykającego ---); pomijam."]
     meta, body = _split_frontmatter(text)
     if meta.get("type", "").strip() != "course":
         return None, []
@@ -183,7 +193,7 @@ def ensure_courses(brain_root: Path) -> List[str]:
     warnings: List[str] = []
     for source in bundled:
         destination = target / source.name
-        if destination.exists():
+        if destination.exists() or destination.is_symlink():
             continue
         try:
             shutil.copyfile(source, destination)
@@ -199,7 +209,7 @@ def read_active_id(brain_root: Path) -> Tuple[Optional[str], List[str]]:
         text = path.read_text(encoding="utf-8")
     except FileNotFoundError:
         return None, []
-    except OSError as exc:
+    except (OSError, UnicodeDecodeError) as exc:
         return None, [f"Nie mogę odczytać pliku {path}: {exc}"]
     meta, _ = _split_frontmatter(text)
     if not meta:

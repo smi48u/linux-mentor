@@ -177,7 +177,7 @@ def _backup(brain_root: Path, backup_dir: Path) -> Optional[Path]:
 
 
 def backup_project(brain_root: Path, backup_dir: Optional[Path] = None) -> Optional[Path]:
-    """Kopiuje stronę projektu i plik postępów do katalogu kopii (poza Brainem)."""
+    """Kopiuje stronę projektu, plik postępów i katalog Kursy do katalogu kopii (poza Brainem)."""
     backups = backup_dir if backup_dir is not None else state_dir() / "backups"
     return _backup(brain_root, backups)
 

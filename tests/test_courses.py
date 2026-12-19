@@ -93,6 +93,24 @@ class CoursesTest(unittest.TestCase):
         self.assertEqual(len(warnings), 1)
         self.assertIn("Nie mogę odczytać", warnings[0])
 
+    def test_parse_course_warns_on_non_utf8_file(self):
+        self.kursy.mkdir(parents=True)
+        path = self.kursy / "zepsuta.md"
+        path.write_bytes(b"\xff\xfe\x00")
+        course, warnings = courses.parse_course(path)
+        self.assertIsNone(course)
+        self.assertEqual(len(warnings), 1)
+        self.assertIn("Nie mogę odczytać", warnings[0])
+
+    def test_parse_course_warns_about_unterminated_frontmatter(self):
+        self.kursy.mkdir(parents=True)
+        path = self.kursy / "urwany.md"
+        path.write_text("---\ntype: course\nid: test\ntitle: Test\n", encoding="utf-8")
+        course, warnings = courses.parse_course(path)
+        self.assertIsNone(course)
+        self.assertEqual(len(warnings), 1)
+        self.assertIn("frontmatter", warnings[0])
+
     def test_parse_course_missing_mapping_table_returns_course_with_warning(self):
         path = make_course(self.kursy / "test.md", body="# Kurs\n\nBez mapy.\n")
         course, warnings = courses.parse_course(path)
@@ -132,6 +150,19 @@ class CoursesTest(unittest.TestCase):
                              "z pakietu B")
             self.assertEqual(courses.ensure_courses(self.vault), [])
         self.assertEqual((self.kursy / "a.md").read_text(encoding="utf-8"), "moja wersja")
+
+    def test_ensure_does_not_write_through_dangling_symlink(self):
+        bundled = self.root / "bundled"
+        bundled.mkdir()
+        (bundled / "a.md").write_text("A", encoding="utf-8")
+        self.kursy.mkdir(parents=True)
+        outside = self.root / "poza.md"
+        destination = self.kursy / "a.md"
+        destination.symlink_to(outside)
+        with mock.patch.object(courses, "BUNDLED_DIR", bundled):
+            self.assertEqual(courses.ensure_courses(self.vault), [])
+        self.assertFalse(outside.exists())
+        self.assertTrue(destination.is_symlink())
 
     def test_ensure_reports_io_errors_as_polish_warnings(self):
         bundled = self.root / "bundled"
@@ -209,6 +240,17 @@ class CoursesTest(unittest.TestCase):
         self.assertIsNone(active)
         self.assertEqual(len(warnings), 1)
         self.assertIn("Nie mogę odczytać", warnings[0])
+
+    def test_non_utf8_active_file_warns_without_traceback(self):
+        self.kursy.mkdir(parents=True)
+        (self.kursy / courses.AKTYWNY_NAME).write_bytes(b"\xff\xfe")
+        active_id, warnings = courses.read_active_id(self.vault)
+        self.assertIsNone(active_id)
+        self.assertEqual(len(warnings), 1)
+        self.assertIn("Nie mogę odczytać", warnings[0])
+        active, warnings = courses.active_course(self.vault)
+        self.assertIsNone(active)
+        self.assertTrue(any("Nie mogę odczytać" in warning for warning in warnings))
 
     def test_read_active_id_warns_on_missing_frontmatter_or_field(self):
         self.kursy.mkdir(parents=True, exist_ok=True)
