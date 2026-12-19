@@ -5,7 +5,7 @@ from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path
 from unittest import mock
 
-from linux_mentor import brain, cli, config
+from linux_mentor import brain, cli, config, courses
 from linux_mentor.opencode_client import OpenCodeClient, OpenCodeError
 
 
@@ -107,8 +107,128 @@ class CliTest(unittest.TestCase):
         self.assertIn("mentor", out)
         self.assertIn("dalej", out)
         self.assertIn("stan", out)
+        self.assertIn("kurs", out)
         self.assertEqual(err, "")
         load.assert_not_called()
+
+    def test_kurs_lists_bundled_courses_and_creates_missing_maps(self):
+        code, out, err = self.run_cli(["kurs"])
+        self.assertEqual(code, 0)
+        self.assertIn("Kursy:", out)
+        for title in ("LPI Linux Essentials (010-200)", "LPIC-1 (101-500 i 102-500)",
+                      "Laby praktyczne"):
+            self.assertIn(title, out)
+        self.assertIn("mentor kurs", out)
+        self.assertTrue((self.vault / brain.KURSY_REL / "lpi-linux-essentials.md").is_file())
+        self.assertEqual(err, "")
+
+    def test_kurs_sets_active_by_alias_and_disables(self):
+        code, out, _ = self.run_cli(["kurs", "lpi"])
+        self.assertEqual(code, 0)
+        self.assertIn("Ustawiono aktywny kurs: LPI Linux Essentials (010-200)", out)
+        code, out, _ = self.run_cli(["kurs"])
+        self.assertIn("[aktywny]", next(line for line in out.splitlines()
+                                        if "LPI Linux Essentials (010-200)" in line))
+        code, out, _ = self.run_cli(["kurs", "zadne"])
+        self.assertEqual(code, 0)
+        self.assertIn("Wyłączono aktywny kurs", out)
+        self.assertIsNone(courses.read_active_id(self.vault)[0])
+
+    def test_kurs_ambiguous_query_lists_candidates_and_keeps_active(self):
+        self.run_cli(["kurs", "lpi"])
+        extra = brain.kursy_dir(self.vault) / "linux-dodatkowy.md"
+        extra.write_text(
+            "---\n"
+            "id: linux-dodatkowy\n"
+            'title: "Linux dodatkowy"\n'
+            "aliases: [dodatkowy]\n"
+            "type: course\n"
+            "source: linux-mentor\n"
+            "updated: 2026-12-19\n"
+            "---\n"
+            "# Linux dodatkowy\n\n"
+            "## Mapowanie lekcji\n\n"
+            "| Lekcja | Dział | Temat | Lab |\n"
+            "|---|---|---|---|\n"
+            "| 1.1 | 000.0 | Dodatkowy | — |\n",
+            encoding="utf-8")
+        code, out, _ = self.run_cli(["kurs", "linux"])
+        self.assertEqual(code, 1)
+        self.assertIn("pasuje do kilku kursów", out)
+        self.assertIn("LPI Linux Essentials (010-200)", out)
+        self.assertIn("Linux dodatkowy", out)
+        self.assertEqual(courses.read_active_id(self.vault)[0], "lpi-linux-essentials")
+
+    def test_kurs_unknown_name_returns_1(self):
+        code, out, _ = self.run_cli(["kurs", "nie-ma"])
+        self.assertEqual(code, 1)
+        self.assertIn("Nie znalazłem kursu", out)
+
+    def test_kurs_save_error_returns_warning_and_1(self):
+        with mock.patch.object(courses, "set_active", side_effect=OSError("odmowa")):
+            code, out, _ = self.run_cli(["kurs", "lpi"])
+        self.assertEqual(code, 1)
+        self.assertIn("Nie udało się zapisać wyboru kursu", out)
+
+    def test_kurs_prints_warning_about_bad_map(self):
+        self.run_cli(["kurs"])
+        bad = brain.kursy_dir(self.vault) / "zla.md"
+        bad.write_text("---\ntype: course\nid: zla\n---\n", encoding="utf-8")
+        code, out, _ = self.run_cli(["kurs"])
+        self.assertEqual(code, 0)
+        self.assertIn("UWAGA", out)
+        self.assertIn("zla.md", out)
+
+    def test_stan_shows_active_course_progress_and_mapping(self):
+        self.make_progress()
+        self.run_cli(["kurs", "lpi"])
+        path = brain.progress_path(self.vault)
+        text = path.read_text(encoding="utf-8")
+        for lesson in ("1.1 Poruszanie się", "1.2 Tworzenie, kopiowanie i przenoszenie"):
+            text = text.replace(f"| {lesson} | do zrobienia |", f"| {lesson} | zrobione |")
+        text = text.replace("Następna lekcja: 1.1 Poruszanie się",
+                            "Następna lekcja: 1.3 Czytanie plików")
+        path.write_text(text, encoding="utf-8")
+        code, out, err = self.run_cli(["stan"])
+        self.assertEqual(code, 0)
+        self.assertIn("Kurs: LPI Linux Essentials (010-200) — ukończone lekcje kursu: 2/32",
+                      out)
+        self.assertIn("Bieżąca lekcja 1.3:", out)
+        self.assertIn("- 013.2 Redirekcje i przetwarzanie tekstu — lab: OverTheWire Bandit 8–10",
+                      out)
+        self.assertEqual(err, "")
+
+    def test_stan_without_active_course_has_no_course_section(self):
+        self.make_progress()
+        code, out, _ = self.run_cli(["stan"])
+        self.assertEqual(code, 0)
+        self.assertNotIn("Kurs:", out)
+
+    def test_stan_with_unmapped_lesson_prints_brak_mapowania(self):
+        self.make_progress()
+        self.run_cli(["kurs", "lpi"])
+        path = brain.progress_path(self.vault)
+        text = path.read_text(encoding="utf-8").replace(
+            "Następna lekcja: 1.1 Poruszanie się",
+            "Następna lekcja: 7.1 Pierwszy katalog i zapisy")
+        path.write_text(text, encoding="utf-8")
+        code, out, err = self.run_cli(["stan"])
+        self.assertEqual(code, 0)
+        self.assertIn("Bieżąca lekcja 7.1:", out)
+        self.assertIn("brak mapowania w tym kursie", out)
+        self.assertEqual(err, "")
+
+    def test_stan_warns_about_unknown_active_course(self):
+        self.make_progress()
+        self.run_cli(["kurs", "lpi"])
+        (brain.kursy_dir(self.vault) / courses.AKTYWNY_NAME).write_text(
+            "---\ntype: reference\naktywny: nie-ma\n---\n", encoding="utf-8")
+        code, out, err = self.run_cli(["stan"])
+        self.assertEqual(code, 0)
+        self.assertIn("UWAGA", out)
+        self.assertIn("nie istnieje", out)
+        self.assertNotIn("Kurs:", out)
+        self.assertEqual(err, "")
 
     def test_question_starts_advisor_with_joined_text(self):
         with mock.patch.object(cli, "run_advisor", return_value=0) as advisor:
