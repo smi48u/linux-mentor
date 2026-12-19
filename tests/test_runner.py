@@ -326,34 +326,69 @@ class RunnerTest(unittest.TestCase):
                                                  input_fn=lambda: next(lines),
                                                  output_fn=self.out), 0)
         text = self.printed()
-        self.assertIn("\033[2mmentor ›\033[0m\nCześć", text)
+        self.assertRegex(text, r"\n\033\[2m─+\033\[0m\n"
+                               r"\033\[1;36mMentor ›\033\[0m\nCześć")
         self.assertIn("\033[2m↳ wynik: echo hej\033[0m", text)
         self.assertIn("\033[90mhej", text)
+        self.assertTrue(runner.ui.paint("Ty › ", "prompt", force=True).startswith("\033[1;32m"))
 
     def test_uncolored_reply_has_no_label_or_ansi(self):
         with mock.patch.object(runner.ui, "color_enabled", return_value=False):
-            client = FakeClient([("## Pliki\nUżyj `ls`.", "ses_p"), ("Koniec", "ses_p")],
+            client = FakeClient([("## Pliki\nUżyj **`ls`**.", "ses_p"), ("Koniec", "ses_p")],
                                 self.replier(True))
             self.assertEqual(runner.run_tutoring(self.cfg, client,
                                                  input_fn=lambda: "koniec",
                                                  output_fn=self.out), 0)
         text = self.printed()
-        self.assertIn("## Pliki\nUżyj `ls`.", text)
-        self.assertNotIn("mentor ›", text)
+        self.assertIn("## Pliki\nUżyj **`ls`**.", text)
+        self.assertNotIn("Mentor ›", text)
+        self.assertNotIn("─", text)
         self.assertNotIn("\033[", text)
+
+    def test_no_color_env_mentor_color_zero_and_no_tty_are_plain(self):
+        class Tty:
+            def isatty(self):
+                return True
+
+        class NotTty:
+            def isatty(self):
+                return False
+
+        cases = [
+            ({"NO_COLOR": "1"}, Tty()),
+            ({"MENTOR_COLOR": "0"}, Tty()),
+            ({}, NotTty()),
+        ]
+        for env, stream in cases:
+            self.outputs = []
+            with mock.patch.dict(os.environ, env, clear=True), \
+                    mock.patch.object(runner.ui.sys, "stdout", stream):
+                client = FakeClient([("## Pliki\nUżyj **`ls`**.", "ses_q"),
+                                     ("Koniec", "ses_q")], self.replier(False))
+                self.assertEqual(runner.run_tutoring(self.cfg, client,
+                                                     input_fn=lambda: "koniec",
+                                                     output_fn=self.out), 0)
+            text = self.printed()
+            self.assertIn("## Pliki\nUżyj **`ls`**.", text)
+            self.assertNotIn("Mentor ›", text)
+            self.assertNotIn("─", text)
+            self.assertNotIn("\033[", text)
 
     def test_colored_teacher_reply_formats_markdown(self):
         with mock.patch.object(runner.ui, "color_enabled", return_value=True):
             lines = iter(["koniec"])
-            client = FakeClient([("## Pliki\nUżyj `ls`.", "ses_m"), ("Koniec", "ses_m")],
+            client = FakeClient([("## Pliki\nUżyj **`ls`**.", "ses_m"), ("Koniec", "ses_m")],
                                 self.replier(True))
             self.assertEqual(runner.run_tutoring(self.cfg, client,
                                                  input_fn=lambda: next(lines),
                                                  output_fn=self.out), 0)
         text = self.printed()
+        self.assertIn("\033[1;36mMentor ›\033[0m", text)
         self.assertIn("\033[1;35mPliki\033[0m", text)
         self.assertIn("\033[1;33mls\033[0m", text)
         self.assertNotIn("##", text)
+        self.assertNotIn("**", text)
+        self.assertNotIn("`", text)
 
     def test_resume_advisor_keeps_mode_and_skips_save_check(self):
         client = FakeClient([("Byliśmy przy zadaniach.", "ses_ad")])

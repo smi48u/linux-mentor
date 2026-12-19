@@ -3,6 +3,7 @@ import json
 import os
 import re
 import secrets
+import shutil
 import subprocess
 from datetime import date
 from pathlib import Path
@@ -193,13 +194,18 @@ def _check_saved(cfg: Config, before: Optional[str], output_fn: Callable[[str], 
         output_fn(ui.paint(SAVE_WARNING + str(brain.progress_path(cfg.brain_path)), "warning"))
 
 
+def _rule_width() -> int:
+    return max(20, min(shutil.get_terminal_size((80, 24)).columns, 80))
+
+
 def _exchange(client, message: str, session_id: Optional[str], output_fn: Callable[[str], None],
               mode: str) -> str:
     reply = client.ask(message, session_id)
     colored = ui.color_enabled()
     if colored:
-        output_fn(ui.paint("─" * 48, "dim"))
-        output_fn(ui.paint("mentor ›", "dim"))
+        output_fn("")
+        output_fn(ui.paint("─" * _rule_width(), "dim"))
+        output_fn(ui.paint("Mentor ›", "mentor"))
     output_fn(render.format_teacher(reply.text, force=colored) + "\n")
     session_id = session_id or reply.session_id or ""
     save_last_session(session_id, mode)

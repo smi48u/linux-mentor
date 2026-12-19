@@ -141,6 +141,10 @@ def main(argv: Optional[List[str]] = None) -> int:
     except (OpenCodeError, OSError) as exc:
         print(ui.paint(f"Błąd: {exc}", "warning", stream=sys.stderr), file=sys.stderr)
         return 1
+    except KeyboardInterrupt:
+        print()
+        print(ui.paint("Przerwano.", "dim"))
+        return 130
 
 
 if __name__ == "__main__":

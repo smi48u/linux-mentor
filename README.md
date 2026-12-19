@@ -58,15 +58,18 @@ Zasady nauczyciela: najpierw jeden najlepszy sposób niezależny od dystrybucji,
 
 ## Kolory
 
-Na prawdziwym terminalu `mentor` koloruje wyjście, żeby nie zlewało się w jedną białą całość:
+Na prawdziwym terminalu `mentor` renderuje odpowiedź nauczyciela jak lekki Markdown i wyraźnie oddziela tury:
 
-- odpowiedź nauczyciela — neutralna treść bez koloru, z przygaszoną etykietą `mentor ›` i linią nad wiadomością; w treści nagłówki `#`/`##` są pogrubione na magentowo, komendy inline w `` `...` `` na żółto, a bloki kodu na zielono (płotki przygaszone);
+- odpowiedź nauczyciela poprzedza pusta linia, przygaszony separator szerokości terminala i pogrubiona cyjanowa etykieta `Mentor ›`; proza zostaje w domyślnym kolorze terminala;
+- w treści: nagłówki `#`/`##` są pogrubione na magentowo (bez znaków `#`), `**pogrubienie**` jest pogrubione bez gwiazdek, `*kursywa*` pochylona, `` `komenda` `` żółta bez backticków, listy mają cyjanowe znaczniki `•`/numery i zwinięte puste linie między elementami, cytaty mają przygaszony pasek `│`, a linie poziome są przygaszone;
+- bloki kodu `` ``` ``/`~~~` są ukryte jako płotki i mają przygaszony pasek `│` przy każdym wierszu; bloki bez języka są zielone, a bloki powłoki (`sh`, `bash`, `zsh`, `console`) kolorują komendy na cyjan, opcje na magenta, stringi na żółto i komentarze przygaszone;
 - wynik komendy `!...` — przygaszony szary, z podpisem `↳ wynik: <komenda>`;
 - ostrzeżenia (np. brak zapisu postępów) — pogrubione czerwone;
 - znak zachęty `Ty ›` — pogrubiony zielony;
-- tabela i następna lekcja w `mentor stan` — bez zmian, z pogrubioną cyjanową linią `Następna lekcja:`.
+- tabela i następna lekcja w `mentor stan` — bez zmian, z pogrubioną cyjanową linią `Następna lekcja:` i linią `Kurs:`;
+- `Ctrl+C` w dowolnym momencie kończy program komunikatem `Przerwano.` i kodem wyjścia 130, bez tracebacka (postępy nie są wtedy zapisywane automatycznie; wróć przez `mentor dalej`).
 
-Kolory wyłącza zmienna `NO_COLOR=1` (np. `NO_COLOR=1 mentor`) albo uruchomienie poza terminalem (pipe, przekierowanie do pliku). `MENTOR_COLOR=1` wymusza kolory nawet przy `NO_COLOR`, a `MENTOR_COLOR=0` wyłącza je zawsze. Przy wyłączonych kolorach wyjście jest zwykłym tekstem: bez sekwencji ANSI, bez etykiety `mentor ›` i bez separatora.
+Kolory wyłącza zmienna `NO_COLOR=1` (np. `NO_COLOR=1 mentor`) albo uruchomienie poza terminalem (pipe, przekierowanie do pliku). `MENTOR_COLOR=1` wymusza kolory nawet przy `NO_COLOR`, a `MENTOR_COLOR=0` wyłącza je zawsze. Przy wyłączonych kolorach wyjście jest dosłownym tekstem: bez sekwencji ANSI, bez etykiety `Mentor ›`, bez separatora i bez zmian w Markdownie nauczyciela.
 
 ## Kursy i laby
 

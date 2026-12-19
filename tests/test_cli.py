@@ -29,6 +29,34 @@ class CliTest(unittest.TestCase):
             code = cli.main(argv)
         return code, out.getvalue(), err.getvalue()
 
+    def test_keyboard_interrupt_in_tutoring_prints_clean_message(self):
+        with mock.patch.object(cli, "run_tutoring", side_effect=KeyboardInterrupt):
+            code, out, err = self.run_cli([])
+        self.assertEqual(code, 130)
+        self.assertIn("Przerwano.", out)
+        self.assertNotIn("Traceback", out + err)
+
+    def test_keyboard_interrupt_in_advisor_prints_clean_message(self):
+        with mock.patch.object(cli, "run_advisor", side_effect=KeyboardInterrupt):
+            code, out, err = self.run_cli(["pytanie"])
+        self.assertEqual(code, 130)
+        self.assertIn("Przerwano.", out)
+        self.assertNotIn("Traceback", out + err)
+
+    def test_keyboard_interrupt_in_dalej_kurs_and_stan_is_clean(self):
+        cases = [
+            (["dalej"], "run_tutoring"),
+            (["kurs"], "_kurs"),
+            (["stan"], "_stan"),
+        ]
+        for argv, target in cases:
+            with mock.patch.object(cli, "load_last_session", return_value=None), \
+                    mock.patch.object(cli, target, side_effect=KeyboardInterrupt):
+                code, out, err = self.run_cli(argv)
+            self.assertEqual(code, 130, argv)
+            self.assertIn("Przerwano.", out, argv)
+            self.assertNotIn("Traceback", out + err, argv)
+
     def test_no_args_starts_tutoring(self):
         with mock.patch.object(cli, "run_tutoring", return_value=0) as run:
             code, _, _ = self.run_cli([])
