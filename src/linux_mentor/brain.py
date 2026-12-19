@@ -3,7 +3,7 @@ import re
 import shutil
 from datetime import datetime
 from pathlib import Path
-from typing import List, NamedTuple, Optional, Pattern
+from typing import Dict, List, NamedTuple, Optional, Pattern
 
 from . import plan
 from .config import state_dir
@@ -11,6 +11,7 @@ from .config import state_dir
 PROJECT_NAME = "Nauka Linuksa"
 PAGE_REL = Path("20 Projekty") / f"{PROJECT_NAME}.md"
 PROGRESS_REL = Path("20 Projekty") / PROJECT_NAME / "Postępy.md"
+KURSY_REL = Path("20 Projekty") / PROJECT_NAME / "Kursy"
 CHEATS_REL = Path("10 Wiedza") / "Linux" / "Ściągi"
 HUB_REL = Path("Huby") / "IT.md"
 HUB_SECTION = "## 🐧 Linux"
@@ -36,6 +37,23 @@ def progress_path(brain_root: Path) -> Path:
 
 def page_path(brain_root: Path) -> Path:
     return brain_root / PAGE_REL
+
+
+def kursy_dir(brain_root: Path) -> Path:
+    return brain_root / KURSY_REL
+
+
+def statuses(progress: Progress) -> Dict[str, str]:
+    """Mapuje id lekcji na status z czytelnej tabeli postępów."""
+    if not progress.ok:
+        return {}
+    result: Dict[str, str] = {}
+    for line in progress.table.split("\n"):
+        match = ROW_RE.match(line.strip())
+        if match:
+            lesson_id = match.group(2).split()[0]
+            result[lesson_id] = match.group(3).strip()
+    return result
 
 
 def _page_markdown(today: str) -> str:
@@ -141,7 +159,8 @@ def read_progress(brain_root: Path) -> Progress:
 def _backup(brain_root: Path, backup_dir: Path) -> Optional[Path]:
     sources = [path for path in (page_path(brain_root), progress_path(brain_root))
                if path.is_file()]
-    if not sources:
+    course_dir = kursy_dir(brain_root)
+    if not sources and not course_dir.is_dir():
         return None
     stamp = datetime.now().strftime("%Y-%m-%d-%H%M%S-%f")
     target = backup_dir / stamp
@@ -152,6 +171,8 @@ def _backup(brain_root: Path, backup_dir: Path) -> Optional[Path]:
     target.mkdir(parents=True)
     for path in sources:
         shutil.copy2(path, target / path.name)
+    if course_dir.is_dir():
+        shutil.copytree(course_dir, target / "Kursy")
     return target
 
 

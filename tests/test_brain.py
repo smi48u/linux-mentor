@@ -123,3 +123,24 @@ class BrainTest(unittest.TestCase):
         self.assertTrue((target / "Nauka Linuksa.md").is_file())
         self.assertTrue((target / "Postępy.md").is_file())
         self.assertNotIn(self.vault, target.parents)
+
+    def test_lesson_statuses_map_ids_from_readable_table(self):
+        self.run_ensure()
+        path = brain.progress_path(self.vault)
+        text = path.read_text(encoding="utf-8").replace(
+            "| 1.1 Poruszanie się | do zrobienia |",
+            "| 1.1 Poruszanie się | zrobione |")
+        path.write_text(text, encoding="utf-8")
+        statuses = brain.statuses(brain.read_progress(self.vault))
+        self.assertEqual(statuses["1.1"], "zrobione")
+        self.assertEqual(statuses["1.2"], "do zrobienia")
+        self.assertEqual(brain.statuses(brain.Progress(False, "", None)), {})
+
+    def test_backup_project_copies_course_files_as_subdirectory(self):
+        self.run_ensure()
+        kursy = brain.kursy_dir(self.vault)
+        kursy.mkdir(parents=True, exist_ok=True)
+        (kursy / "moj-kurs.md").write_text("moja mapa", encoding="utf-8")
+        target = brain.backup_project(self.vault, backup_dir=self.backups)
+        self.assertEqual((target / "Kursy" / "moj-kurs.md").read_text(encoding="utf-8"),
+                         "moja mapa")
