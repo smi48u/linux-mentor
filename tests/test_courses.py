@@ -4,7 +4,7 @@ from pathlib import Path
 from typing import Optional
 from unittest import mock
 
-from linux_mentor import courses
+from linux_mentor import courses, plan
 
 TABLE_HEADER = "| Lekcja | Dział | Temat | Lab |\n|---|---|---|---|\n"
 
@@ -143,6 +143,29 @@ class CoursesTest(unittest.TestCase):
             warnings = courses.ensure_courses(self.vault)
         self.assertEqual(len(warnings), 1)
         self.assertIn("Nie mogę", warnings[0])
+
+    def test_bundled_courses_exist_have_expected_ids_and_valid_lesson_ids(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            vault = Path(tmp)
+            self.assertEqual(courses.ensure_courses(vault), [])
+            found, warnings = courses.discover_courses(vault)
+            self.assertEqual(warnings, [])
+            self.assertEqual({c.id: c.title for c in found}, {
+                "lpi-linux-essentials": "LPI Linux Essentials (010-200)",
+                "lpic-1": "LPIC-1 (101-500 i 102-500)",
+                "laby-praktyczne": "Laby praktyczne",
+            })
+            valid = {l.id for l in plan.lessons()}
+            for course in found:
+                self.assertTrue(course.rows)
+                self.assertTrue(all(row.lesson_id in valid for row in course.rows))
+            essentials = next(c for c in found if c.id == "lpi-linux-essentials")
+            lpic = next(c for c in found if c.id == "lpic-1")
+            labs = next(c for c in found if c.id == "laby-praktyczne")
+            self.assertEqual(len({r.lesson_id for r in essentials.rows}), 32)
+            self.assertEqual(len({r.lesson_id for r in lpic.rows}), 34)
+            self.assertTrue(any("103.1" in r.section for r in lpic.rows))
+            self.assertTrue(any("OverTheWire" in r.lab for r in labs.rows))
 
     def test_ensure_reports_directory_creation_error(self):
         bundled = self.root / "bundled"
