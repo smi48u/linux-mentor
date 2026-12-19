@@ -4,7 +4,7 @@ from pathlib import Path
 from typing import Optional
 from unittest import mock
 
-from linux_mentor import courses, plan
+from linux_mentor import brain, courses, plan
 
 TABLE_HEADER = "| Lekcja | Dział | Temat | Lab |\n|---|---|---|---|\n"
 
@@ -176,6 +176,139 @@ class CoursesTest(unittest.TestCase):
             warnings = courses.ensure_courses(self.vault)
         self.assertEqual(len(warnings), 1)
         self.assertIn("Nie mogę", warnings[0])
+
+    def test_set_active_and_read_roundtrip_and_off(self):
+        self.assertEqual(courses.ensure_courses(self.vault), [])
+        self.assertEqual(courses.active_course(self.vault), (None, []))
+        available, warnings = courses.discover_courses(self.vault)
+        self.assertEqual(warnings, [])
+        course = courses.match_course("lpi", available).course
+        self.assertIsNotNone(course)
+        courses.set_active(self.vault, course)
+        self.assertEqual(courses.read_active_id(self.vault),
+                         ("lpi-linux-essentials", []))
+        active, warnings = courses.active_course(self.vault)
+        self.assertEqual(warnings, [])
+        self.assertEqual(active.title, "LPI Linux Essentials (010-200)")
+        courses.set_active(self.vault, None)
+        self.assertEqual(courses.read_active_id(self.vault), (None, []))
+        self.assertEqual(courses.active_course(self.vault), (None, []))
+
+    def test_active_unknown_id_or_unreadable_file_warns(self):
+        self.assertEqual(courses.ensure_courses(self.vault), [])
+        available, _ = courses.discover_courses(self.vault)
+        (self.kursy / "Aktywny.md").write_text(
+            "---\naktywny: nie-ma\n---\n", encoding="utf-8")
+        active, warnings = courses.active_course(self.vault)
+        self.assertIsNone(active)
+        self.assertEqual(len(warnings), 1)
+        self.assertIn("nie istnieje", warnings[0])
+
+        with mock.patch.object(Path, "read_text", side_effect=PermissionError("odmowa")):
+            active, warnings = courses.active_course(self.vault, available)
+        self.assertIsNone(active)
+        self.assertEqual(len(warnings), 1)
+        self.assertIn("Nie mogę odczytać", warnings[0])
+
+    def test_read_active_id_warns_on_missing_frontmatter_or_field(self):
+        self.kursy.mkdir(parents=True, exist_ok=True)
+        active_file = self.kursy / "Aktywny.md"
+        active_file.write_text("bez frontmattera\n", encoding="utf-8")
+        active_id, warnings = courses.read_active_id(self.vault)
+        self.assertIsNone(active_id)
+        self.assertEqual(len(warnings), 1)
+        active_file.write_text("---\ntype: reference\n---\n", encoding="utf-8")
+        active_id, warnings = courses.read_active_id(self.vault)
+        self.assertIsNone(active_id)
+        self.assertEqual(len(warnings), 1)
+        self.assertIn("aktywny", warnings[0])
+        active_file.write_text("---\naktywny: brak\n---\n", encoding="utf-8")
+        self.assertEqual(courses.read_active_id(self.vault), (None, []))
+
+    def test_match_prefers_exact_alias_number_then_unique_fragment(self):
+        self.assertEqual(courses.ensure_courses(self.vault), [])
+        found, warnings = courses.discover_courses(self.vault)
+        self.assertEqual(warnings, [])
+        self.assertEqual(courses.match_course("lpi", found).course.id,
+                         "lpi-linux-essentials")
+        self.assertEqual(courses.match_course("lpic1", found).course.id, "lpic-1")
+        self.assertEqual(courses.match_course("LPI-LINUX-ESSENTIALS", found).course.id,
+                         "lpi-linux-essentials")
+        self.assertEqual(courses.match_course("1", found).course.id, found[0].id)
+        self.assertEqual(courses.match_course("LPIC-1 (101-500 i 102-500)", found).course.id,
+                         "lpic-1")
+        self.assertEqual(courses.match_course("linux essentials", found).course.id,
+                         "lpi-linux-essentials")
+        self.assertEqual(courses.match_course("nie-ma", found),
+                         courses.Match(None, ()))
+
+        a = courses.Course("a", "Linux A", (), Path("a.md"), ())
+        b = courses.Course("b", "Linux B", (), Path("b.md"), ())
+        result = courses.match_course("linux", [b, a])
+        self.assertIsNone(result.course)
+        self.assertEqual(result.candidates, (b, a))
+
+    def test_course_progress_counts_unique_done_lessons(self):
+        body = ("## Mapowanie lekcji\n\n" + TABLE_HEADER +
+                "| 1.1 | 012.3 | Pliki | Lab |\n"
+                "| 1.1 | 012.4 | Katalogi | — |\n"
+                "| 1.2 | 012.5 | Inne | — |\n")
+        path = make_course(self.kursy / "test.md", body=body)
+        course, warnings = courses.parse_course(path)
+        self.assertEqual(warnings, [])
+        table = ("| Moduł | Lekcja | Status | Data |\n"
+                 "|---|---|---|---|\n"
+                 "| 1. Podstawy | 1.1 Pliki | zrobione | 2026-12-19 |\n"
+                 "| 1. Podstawy | 1.2 Katalogi | w trakcie |  |\n")
+        progress = brain.Progress(True, table, "1.2 Katalogi")
+        self.assertEqual(courses.course_progress(course, progress), (1, 2))
+        self.assertEqual(courses.course_progress(
+            course, brain.Progress(False, "", None)), (0, 2))
+
+    def test_context_block_lists_all_rows_and_missing_mapping(self):
+        body = ("## Mapowanie lekcji\n\n" + TABLE_HEADER +
+                "| 1.1 | 012.3 | Pliki | Bandit 0-1 |\n"
+                "| 1.1 | 012.4 | Katalogi | — |\n")
+        path = make_course(self.kursy / "test.md", title="Kurs testowy", body=body)
+        course, warnings = courses.parse_course(path)
+        self.assertEqual(warnings, [])
+        block = courses.context_block(course, "1.1")
+        lines = block.splitlines()
+        self.assertEqual(lines[0], "[KURS: Kurs testowy]")
+        self.assertEqual(lines[1], f"Plik kursu: {path}")
+        self.assertIn("Bieżąca lekcja 1.1:", lines)
+        self.assertIn("- 012.3 Pliki — lab: Bandit 0-1", lines)
+        self.assertIn("- 012.4 Katalogi", lines)
+        self.assertNotIn("- 012.4 Katalogi — lab: —", lines)
+        self.assertIn("brak mapowania w tym kursie",
+                      courses.context_block(course, "9.9"))
+        self.assertIn("Bieżąca lekcja: brak",
+                      courses.context_block(course, None))
+
+    def test_stan_lines_show_done_and_current_mapping(self):
+        body = ("## Mapowanie lekcji\n\n" + TABLE_HEADER +
+                "| 1.1 | 012.3 | Pliki | Lab 1 |\n"
+                "| 1.2 | 012.4 | Katalogi | Lab 2 |\n")
+        path = make_course(self.kursy / "test.md", title="Kurs testowy", body=body)
+        course, warnings = courses.parse_course(path)
+        self.assertEqual(warnings, [])
+        table = ("| Moduł | Lekcja | Status | Data |\n"
+                 "|---|---|---|---|\n"
+                 "| 1. Podstawy | 1.1 Pliki | zrobione | 2026-12-19 |\n"
+                 "| 1. Podstawy | 1.2 Katalogi | do zrobienia |  |\n")
+        progress = brain.Progress(True, table, "1.2 Katalogi")
+        self.assertEqual(courses.stan_lines(course, "1.2", progress), [
+            "Kurs: Kurs testowy — ukończone lekcje kursu: 1/2",
+            "Bieżąca lekcja 1.2:",
+            "- 012.4 Katalogi — lab: Lab 2",
+        ])
+
+    def test_lesson_id_from_next_accepts_known_id_only(self):
+        self.assertEqual(courses.lesson_id_from_next("1.1 Poruszanie się"), "1.1")
+        self.assertIsNone(courses.lesson_id_from_next(
+            "brak — wszystkie lekcje zrobione"))
+        self.assertIsNone(courses.lesson_id_from_next(None))
+        self.assertIsNone(courses.lesson_id_from_next("99.9 X"))
 
 
 if __name__ == "__main__":
