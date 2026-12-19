@@ -57,6 +57,8 @@ class InstallTest(unittest.TestCase):
         self.assertEqual(warnings, [])
         pkg = self.home / ".local" / "lib" / "linux-mentor" / "linux_mentor"
         self.assertTrue((pkg / "cli.py").is_file())
+        for name in ("lpi-linux-essentials.md", "lpic-1.md", "laby-praktyczne.md"):
+            self.assertTrue((pkg / "kursy" / name).is_file())
         self.assertFalse(list(pkg.rglob("__pycache__")))
         launcher = self.home / ".local" / "bin" / "mentor"
         self.assertTrue(launcher.is_file())

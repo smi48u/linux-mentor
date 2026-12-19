@@ -39,9 +39,14 @@ Ponowna instalacja (`./install.sh`) aktualizuje program i agenta, zachowując `m
 ```sh
 mentor                              # zacznij nową lekcję
 mentor dalej                        # wróć do przerwanej rozmowy
-mentor stan                         # pokaż tabelę postępów i następną lekcję
+mentor stan                         # tabela postępów, następna lekcja i aktywny kurs
+mentor kurs                         # lista kursów z postępem i aktywnym
+mentor kurs lpi                     # ustaw aktywny kurs (nazwa, alias albo numer)
+mentor kurs zadne                   # wyłącz aktywny kurs (także brak, off, żadne)
 mentor "jak sprawdzić rozmiar katalogu"   # tryb doradcy
 ```
+
+`mentor kurs` pokazuje kursy z Brainu (przy pierwszym uruchomieniu kopiuje brakujące mapy z pakietu do `20 Projekty/Nauka Linuksa/Kursy/`, nigdy nie nadpisując istniejących plików) i ich postęp. `mentor kurs <nazwa|numer>` ustawia aktywny kurs, dopasowując po `id`, aliasie, tytule, numerze z listy albo unikalnym fragmencie nazwy; niejednoznaczna nazwa wypisuje kandydatów i nie zmienia wyboru. `mentor kurs zadne` (także `brak`, `off`, `żadne`) wyłącza aktywny kurs. Z aktywnym kursem `mentor stan` dopisuje jego postęp i mapowanie bieżącej lekcji.
 
 W trakcie korepetycji:
 
@@ -63,6 +68,21 @@ Na prawdziwym terminalu `mentor` koloruje wyjście, żeby nie zlewało się w je
 
 Kolory wyłącza zmienna `NO_COLOR=1` (np. `NO_COLOR=1 mentor`) albo uruchomienie poza terminalem (pipe, przekierowanie do pliku). `MENTOR_COLOR=1` wymusza kolory nawet przy `NO_COLOR`, a `MENTOR_COLOR=0` wyłącza je zawsze.
 
+## Kursy i laby
+
+W pakiecie są trzy pomocnicze mapy kursów:
+
+- `lpi-linux-essentials.md` — **LPI Linux Essentials (010-200)**, objectives v2.0;
+- `lpic-1.md` — **LPIC-1 (101-500 i 102-500)**, objectives v5.0;
+- `laby-praktyczne.md` — laby **OverTheWire Bandit**, **SadServers** i moduł Linux z **TCM Security Practical Ethical Hacking (PEH)**.
+
+Mapy trafiają do `20 Projekty/Nauka Linuksa/Kursy/` w Brainie przy pierwszym uruchomieniu `mentor` albo `mentor kurs`. Istniejące pliki nigdy nie są nadpisywane, więc możesz je edytować w Obsidianie i dopisywać własne notatki (np. osobiste linki do labów) — publiczne mapy w repozytorium celowo nie zawierają prywatnych linków ani danych. Każda mapa ma frontmatter (`type: course`, `id`, `title`, `aliases`) i sekcję `## Mapowanie lekcji` z tabelą `| Lekcja | Dział | Temat | Lab |`. Własny kurs dodasz jako plik `.md` z tym frontmatterem i mapowaniem lekcji z planu.
+
+Wybór aktywnego kursu jest zapisany w `20 Projekty/Nauka Linuksa/Kursy/Aktywny.md` (`aktywny: <id>` albo `aktywny: brak`) i zmieniasz go komendą `mentor kurs`. W korepetycjach (`mentor`, `mentor dalej`) nauczyciel dostaje sekcję `[KURS: <tytuł>]` ze ścieżką pliku kursu i wszystkimi wierszami mapowania bieżącej lekcji (dział, temat, lab) albo napisem `brak mapowania w tym kursie`. Nauczyciel tylko czyta pliki w `Kursy/` — nie może ich zmieniać. Doradca (`mentor <pytanie>`) nie dostaje kontekstu kursu.
+
+Integracja jest w pełni offline: `mentor` nie łączy się z platformami kursów, nie loguje się i nie synchronizuje postępów automatycznie (Coursera, Udemy, edX itp.). Laby online wymagają internetu i konta użytkownika na danej platformie, a nauczyciel nie ma dostępu do sieci. `mentor stan` liczy ukończone lekcje kursu na podstawie statusu `zrobione` w `Postępy.md`.
+
+LPIC-1 wykracza poza plan 39 lekcji mentora — luki są wypisane w sekcji `## Poza planem mentora` mapy `lpic-1.md`. Podobne uwagi ma mapa LPI Linux Essentials. Mapy są pomocnicze i nie zastępują oficjalnych materiałów LPI.
 
 ## Gdzie są postępy
 
@@ -70,10 +90,11 @@ Program zapisuje w Brainie:
 
 - `20 Projekty/Nauka Linuksa.md` — strona projektu z dziennikiem prac;
 - `20 Projekty/Nauka Linuksa/Postępy.md` — tabela wszystkich lekcji (kolumny `Moduł | Lekcja | Status | Data`), statusy `do zrobienia`, `w trakcie`, `zrobione`, `do powtórki`, oraz linia `Następna lekcja: ...`;
+- `20 Projekty/Nauka Linuksa/Kursy/` — mapy kursów i `Aktywny.md` (wybór kursu); `mentor` tworzy brakujące mapy, nie nadpisując istniejących plików;
 - `10 Wiedza/Linux/Ściągi/<id> <tytuł>.md` — ściąga z lekcji (komendy z jednym zdaniem wyjaśnienia i sekcja `Zadania`), a z doradcy `doradca <tytuł>.md`;
 - link do strony projektu w `Huby/IT.md` w sekcji `## 🐧 Linux`.
 
-Przy pierwszym uruchomieniu na danym Brainie `mentor` tworzy brakujące pliki projektu i dodaje link w hubie. Przy kolejnych uruchomieniach dopisuje do tabeli nowe lekcje z planu (jako `do zrobienia`), nigdy nie zmienia ani nie usuwa istniejących wierszy; gdy tabeli nie da się odczytać, nie rusza pliku i wypisuje ostrzeżenie. Przed każdą sesją kopiuje pliki projektu do `~/.local/state/linux-mentor/backups/` — poza Brainem, żeby kopie nie trafiały do synchronizacji.
+Przy pierwszym uruchomieniu na danym Brainie `mentor` tworzy brakujące pliki projektu i dodaje link w hubie. Przy kolejnych uruchomieniach dopisuje do tabeli nowe lekcje z planu (jako `do zrobienia`), nigdy nie zmienia ani nie usuwa istniejących wierszy; gdy tabeli nie da się odczytać, nie rusza pliku i wypisuje ostrzeżenie. Przed każdą sesją kopiuje pliki projektu (w tym katalog `Kursy/`) do `~/.local/state/linux-mentor/backups/` — poza Brainem, żeby kopie nie trafiały do synchronizacji.
 
 ## Plan lekcji
 
@@ -88,6 +109,8 @@ Przy pierwszym uruchomieniu na danym Brainie `mentor` tworzy brakujące pliki pr
 7. Git i GitHub (5)
 
 Pełny plan z tytułami i zakresem każdej lekcji znajduje się w wygenerowanej definicji agenta oraz w tabeli `Postępy.md`.
+
+Mapy kursów (LPI Linux Essentials, LPIC-1, laby) są w Brainie w `20 Projekty/Nauka Linuksa/Kursy/`; możesz je edytować w Obsidianie, a `mentor` nie nadpisze istniejących plików.
 
 ## Konfiguracja
 
