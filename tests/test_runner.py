@@ -328,7 +328,7 @@ class RunnerTest(unittest.TestCase):
         text = self.printed()
         self.assertIn("\033[36mCześć", text)
         self.assertIn("↳ wynik: echo hej", text)
-        self.assertIn("\033[33mhej", text)
+        self.assertIn("\033[90mhej", text)
 
     def test_resume_advisor_keeps_mode_and_skips_save_check(self):
         client = FakeClient([("Byliśmy przy zadaniach.", "ses_ad")])
