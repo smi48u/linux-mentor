@@ -326,9 +326,33 @@ class RunnerTest(unittest.TestCase):
                                                  input_fn=lambda: next(lines),
                                                  output_fn=self.out), 0)
         text = self.printed()
-        self.assertIn("\033[36mCześć", text)
-        self.assertIn("↳ wynik: echo hej", text)
+        self.assertIn("\033[2mmentor ›\033[0m\nCześć", text)
+        self.assertIn("\033[2m↳ wynik: echo hej\033[0m", text)
         self.assertIn("\033[90mhej", text)
+
+    def test_uncolored_reply_has_no_label_or_ansi(self):
+        with mock.patch.object(runner.ui, "color_enabled", return_value=False):
+            client = FakeClient([("## Pliki\nUżyj `ls`.", "ses_p"), ("Koniec", "ses_p")],
+                                self.replier(True))
+            self.assertEqual(runner.run_tutoring(self.cfg, client,
+                                                 input_fn=lambda: "koniec",
+                                                 output_fn=self.out), 0)
+        text = self.printed()
+        self.assertIn("## Pliki\nUżyj `ls`.", text)
+        self.assertNotIn("mentor ›", text)
+        self.assertNotIn("\033[", text)
+
+    def test_colored_teacher_reply_formats_markdown(self):
+        with mock.patch.object(runner.ui, "color_enabled", return_value=True):
+            lines = iter(["koniec"])
+            client = FakeClient([("## Pliki\nUżyj `ls`.", "ses_m"), ("Koniec", "ses_m")],
+                                self.replier(True))
+            self.assertEqual(runner.run_tutoring(self.cfg, client,
+                                                 input_fn=lambda: next(lines),
+                                                 output_fn=self.out), 0)
+        text = self.printed()
+        self.assertIn("\033[1;35m## Pliki\033[0m", text)
+        self.assertIn("\033[1;33m`ls`\033[0m", text)
 
     def test_resume_advisor_keeps_mode_and_skips_save_check(self):
         client = FakeClient([("Byliśmy przy zadaniach.", "ses_ad")])

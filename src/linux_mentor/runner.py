@@ -196,9 +196,11 @@ def _check_saved(cfg: Config, before: Optional[str], output_fn: Callable[[str], 
 def _exchange(client, message: str, session_id: Optional[str], output_fn: Callable[[str], None],
               mode: str) -> str:
     reply = client.ask(message, session_id)
-    if ui.color_enabled():
+    colored = ui.color_enabled()
+    if colored:
         output_fn(ui.paint("─" * 48, "dim"))
-    output_fn(ui.paint(reply.text, "teacher") + "\n")
+        output_fn(ui.paint("mentor ›", "dim"))
+    output_fn(ui.format_teacher(reply.text, force=colored) + "\n")
     session_id = session_id or reply.session_id or ""
     save_last_session(session_id, mode)
     return session_id

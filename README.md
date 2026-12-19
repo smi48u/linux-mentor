@@ -60,13 +60,13 @@ Zasady nauczyciela: najpierw jeden najlepszy sposób niezależny od dystrybucji,
 
 Na prawdziwym terminalu `mentor` koloruje wyjście, żeby nie zlewało się w jedną białą całość:
 
-- odpowiedź nauczyciela — cyjan, oddzielona przygaszoną linią;
-- wynik komendy `!...` — żółty, z podpisem `↳ wynik: <komenda>`;
-- ostrzeżenia (np. brak zapisu postępów) — czerwone;
-- znak zachęty `Ty ›` — zielony;
-- tabela i następna lekcja w `mentor stan` — bez zmian, z niebieską linią `Następna lekcja:`.
+- odpowiedź nauczyciela — neutralna treść bez koloru, z przygaszoną etykietą `mentor ›` i linią nad wiadomością; w treści nagłówki `#`/`##` są pogrubione na magentowo, komendy inline w `` `...` `` na żółto, a bloki kodu na zielono (płotki przygaszone);
+- wynik komendy `!...` — przygaszony szary, z podpisem `↳ wynik: <komenda>`;
+- ostrzeżenia (np. brak zapisu postępów) — pogrubione czerwone;
+- znak zachęty `Ty ›` — pogrubiony zielony;
+- tabela i następna lekcja w `mentor stan` — bez zmian, z pogrubioną cyjanową linią `Następna lekcja:`.
 
-Kolory wyłącza zmienna `NO_COLOR=1` (np. `NO_COLOR=1 mentor`) albo uruchomienie poza terminalem (pipe, przekierowanie do pliku). `MENTOR_COLOR=1` wymusza kolory nawet przy `NO_COLOR`, a `MENTOR_COLOR=0` wyłącza je zawsze.
+Kolory wyłącza zmienna `NO_COLOR=1` (np. `NO_COLOR=1 mentor`) albo uruchomienie poza terminalem (pipe, przekierowanie do pliku). `MENTOR_COLOR=1` wymusza kolory nawet przy `NO_COLOR`, a `MENTOR_COLOR=0` wyłącza je zawsze. Przy wyłączonych kolorach wyjście jest zwykłym tekstem: bez sekwencji ANSI, bez etykiety `mentor ›` i bez separatora.
 
 ## Kursy i laby
 
